@@ -21,12 +21,58 @@ has the `INTERNET` permission the SDK needs to download the Mushaf database and 
 
 Requirements: Flutter >= 3.47 (uses `package:material_ui`; tested on Flutter 3.50.3 / Dart 3.14).
 
-## Using quran_lib
+## Using quran_lib in another project
+
+Add it from GitHub in the project's `pubspec.yaml`, then run `flutter pub get`:
+
+```yaml
+dependencies:
+  quran_lib:
+    git:
+      url: https://github.com/Mostafa-hashim-Quran-iqraa/QuranFlutterSDK.git
+      path: quran_lib     # the package lives in this sub-folder of the repo
+      ref: v1.0.0         # a tag (recommended), a branch, or a commit
+```
+
+- Pin `ref` to a tag so a project does not change when new commits land. To move a project
+  to a newer release, change `ref` and run `flutter pub upgrade quran_lib`.
+- Without `ref`, pub uses the latest commit of the default branch at the time of `pub get`
+  and keeps it in `pubspec.lock` until `flutter pub upgrade`.
+- On Android the app needs `<uses-permission android:name="android.permission.INTERNET" />`
+  in `android/app/src/main/AndroidManifest.xml` (the Mushaf data is downloaded on first launch).
+- Needs Flutter >= 3.47 (Dart >= 3.10).
+- If the repository is private, every machine (and CI) that runs `pub get` needs git access to it.
+
+Inside this repo, the demo app uses it by path instead:
 
 ```yaml
 dependencies:
   quran_lib:
     path: ../quran_lib
+```
+
+### Releasing a new version
+
+1. Change `version:` in `quran_lib/pubspec.yaml` (e.g. `1.1.0`).
+2. Commit and push.
+3. Tag the commit and push the tag:
+
+```powershell
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+4. In each project, set `ref: v1.1.0` and run `flutter pub upgrade quran_lib`.
+
+### Minimal example
+
+```dart
+import 'package:material_ui/material_ui.dart';
+import 'package:quran_lib/quran_lib.dart';
+
+void main() => runApp(const MaterialApp(
+      home: Scaffold(body: QuranPageCanvasModeScreen(pageToOpen: 1)),
+    ));
 ```
 
 ```dart
