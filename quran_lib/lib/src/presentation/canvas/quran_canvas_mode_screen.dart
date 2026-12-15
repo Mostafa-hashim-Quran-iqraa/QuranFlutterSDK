@@ -1,0 +1,546 @@
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../models/quran_models.dart';
+import '../../quran_constants.dart';
+import '../../util/arabic_utils.dart';
+import '../quran_colors.dart';
+import '../quran_data_guard.dart';
+import '../quran_lib_strings.dart';
+import '../quran_page_navigator.dart';
+import '../quran_pages_controller.dart';
+import '../widgets/quran_status_views.dart';
+import 'quran_page_layout.dart';
+import 'quran_page_painter.dart';
+
+/// Called on long-press of a word.
+///
+/// * [highlightType]  the active [QuranConstants] highlight type
+/// * [word]           the pressed word
+/// * [wordRect]       the word's bounds in global (screen) coordinates
+/// * [ayah]           the selected aya number (aya mode) or null (word mode)
+/// * [ayahWords]      every word of that aya on this page
+/// * [pageNumber]     1-based page number
+typedef QuranWordLongPressCallback = void Function(
+  int highlightType,
+  WordModel word,
+  Rect wordRect,
+  int? ayah,
+  List<WordModel> ayahWords,
+  int pageNumber,
+);
+
+/// Mushaf pager drawn on a canvas (the Android `QuranPageCanvasModeScreen`).
+///
+/// Wraps itself in a [QuranDataGuard], so the assets are downloaded on first
+/// use.
+class QuranPageCanvasModeScreen extends StatefulWidget {
+  const QuranPageCanvasModeScreen({
+    super.key,
+    this.quranPagesVersion = QuranConstants.versionKingFahd1441,
+    this.isReversePager = false,
+    this.pageBackground = QuranColors.white,
+    this.fontColor = QuranColors.black,
+    this.suraHeaderColor = QuranColors.greenDark,
+    this.suraNameColor = QuranColors.greenDark,
+    this.highlightColor = QuranColors.colorPrimaryMoreLight,
+    this.ayahNumberColor = QuranColors.redLight,
+    this.highlightType = QuranConstants.highlightTypeAya,
+    this.isSurahClickable = false,
+    this.isJuzClickable = false,
+    this.isFontBold = false,
+    this.pageToOpen = 0,
+    this.ayaNumberInSuraToHighlight = -1,
+    this.surahIdToHighlight = -1,
+    this.bookmarkedAyas = const [],
+    this.bookmarkHighlightColor = QuranColors.bookmarkHighlight,
+    this.errorWordLocations = const {},
+    this.errorHighlightColor = QuranColors.errorHighlight,
+    this.onClickJuzName,
+    this.onClickSurahName,
+    this.onWordLongPressed,
+    this.onWordClicked,
+    this.onPageTap,
+    this.onPageChanged,
+    this.navigator,
+  });
+
+  /// [QuranConstants.versionKingFahd1441] or
+  /// [QuranConstants.versionKingFahd1441Colored].
+  final int quranPagesVersion;
+
+  /// Reverses the pager direction. The pager already follows the ambient
+  /// [Directionality] (right-to-left in Arabic), so this is only needed to
+  /// get Mushaf order inside a left-to-right app.
+  final bool isReversePager;
+  final Color pageBackground;
+  final Color fontColor;
+  final Color suraHeaderColor;
+  final Color suraNameColor;
+  final Color highlightColor;
+  final Color ayahNumberColor;
+
+  /// [QuranConstants.highlightTypeAya] or [QuranConstants.highlightTypeWord].
+  final int highlightType;
+  final bool isSurahClickable;
+  final bool isJuzClickable;
+  final bool isFontBold;
+
+  /// Page to open (1–604). Changing it later animates to that page.
+  final int pageToOpen;
+
+  /// Aya (number inside its surah) to highlight, with [surahIdToHighlight].
+  final int ayaNumberInSuraToHighlight;
+  final int surahIdToHighlight;
+
+  /// `(surahId, ayaNumber)` pairs drawn with [bookmarkHighlightColor].
+  final List<(int, int)> bookmarkedAyas;
+  final Color bookmarkHighlightColor;
+
+  /// Word locations (`surah:ayah:word`) drawn with [errorHighlightColor].
+  final Set<String> errorWordLocations;
+  final Color errorHighlightColor;
+
+  final ValueChanged<ChapterModel>? onClickJuzName;
+  final ValueChanged<SurahModel>? onClickSurahName;
+  final QuranWordLongPressCallback? onWordLongPressed;
+
+  /// A word was tapped: `(word, pageNumber)`.
+  final void Function(WordModel word, int pageNumber)? onWordClicked;
+
+  /// The page was tapped (also called after [onWordClicked]), e.g. to clear an
+  /// external highlight or toggle the app bars.
+  final VoidCallback? onPageTap;
+
+  /// The visible page changed (1-based). Also called for the initial page.
+  final ValueChanged<int>? onPageChanged;
+
+  /// Optional: move the pager from outside with [QuranPageNavigator.goToPage].
+  final QuranPageNavigator? navigator;
+
+  @override
+  State<QuranPageCanvasModeScreen> createState() =>
+      _QuranPageCanvasModeScreenState();
+}
+
+class _QuranPageCanvasModeScreenState extends State<QuranPageCanvasModeScreen> {
+  @override
+  Widget build(BuildContext context) {
+    return QuranDataGuard(
+      versionNumber: widget.quranPagesVersion,
+      child: _QuranCanvasPager(config: widget),
+    );
+  }
+}
+
+class _QuranCanvasPager extends StatefulWidget {
+  const _QuranCanvasPager({required this.config});
+  final QuranPageCanvasModeScreen config;
+
+  @override
+  State<_QuranCanvasPager> createState() => _QuranCanvasPagerState();
+}
+
+class _QuranCanvasPagerState extends State<_QuranCanvasPager> {
+  final _controller = QuranPagesController();
+  late PageController _pageController;
+  int _currentPage = 0;
+
+  QuranPageCanvasModeScreen get config => widget.config;
+
+  static int _indexOf(int page) => page.clamp(1, QuranConstants.totalPages) - 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentPage = _indexOf(config.pageToOpen);
+    _pageController = PageController(initialPage: _currentPage);
+    _controller.load(config.quranPagesVersion);
+    _controller.preloadFontsAround(_currentPage + 1, range: 3);
+    config.navigator?.addListener(_onNavigatorRequest);
+    config.navigator?.reportCurrentPage(_currentPage + 1);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) config.onPageChanged?.call(_currentPage + 1);
+    });
+  }
+
+  void _onNavigatorRequest() {
+    final page = config.navigator?.requestedPage;
+    if (page != null) _goTo(page);
+  }
+
+  void _goTo(int page) {
+    final target = _indexOf(page);
+    // Start loading the target font so it is ready when the animation ends.
+    _controller.preloadFontsAround(page, range: 1);
+    if (target != _currentPage && _pageController.hasClients) {
+      _pageController.animateToPage(target,
+          duration: const Duration(milliseconds: 400), curve: Curves.easeInOut);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _QuranCanvasPager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.config.quranPagesVersion != config.quranPagesVersion) {
+      _controller.load(config.quranPagesVersion);
+    }
+    if (oldWidget.config.navigator != config.navigator) {
+      oldWidget.config.navigator?.removeListener(_onNavigatorRequest);
+      config.navigator?.addListener(_onNavigatorRequest);
+    }
+    if (oldWidget.config.pageToOpen != config.pageToOpen && config.pageToOpen > 0) {
+      _goTo(config.pageToOpen);
+    }
+  }
+
+  @override
+  void dispose() {
+    config.navigator?.removeListener(_onNavigatorRequest);
+    _pageController.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onPageChanged(int index) {
+    _currentPage = index;
+    config.navigator?.reportCurrentPage(index + 1);
+    _controller.preloadFontsAround(index + 1, range: 3);
+    config.onPageChanged?.call(index + 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = QuranLibStrings.of(context);
+    return ColoredBox(
+      color: config.pageBackground,
+      child: ListenableBuilder(
+        listenable: _controller,
+        builder: (context, _) {
+          if (_controller.isLoading) {
+            return const QuranLoader();
+          }
+          if (_controller.hasError) {
+            return QuranErrorView(
+              title: strings.error,
+              message: strings.errorLoadingQuran,
+              retryLabel: strings.tryAgain,
+              onRetry: () => _controller.load(config.quranPagesVersion),
+            );
+          }
+          final bookmarkKeys = {
+            for (final (s, a) in config.bookmarkedAyas) QuranPageHighlight.ayaKey(s, a),
+          };
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: PageView.builder(
+              controller: _pageController,
+              reverse: config.isReversePager,
+              itemCount: QuranConstants.totalPages,
+              onPageChanged: _onPageChanged,
+              itemBuilder: (context, index) {
+                if (index >= _controller.pages.length) return const SizedBox.expand();
+                return _QuranPageItem(
+                  key: ValueKey(index),
+                  controller: _controller,
+                  page: _controller.pages[index],
+                  config: config,
+                  bookmarkKeys: bookmarkKeys,
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Header (juz + surah names) + canvas body + page number.
+class _QuranPageItem extends StatelessWidget {
+  const _QuranPageItem({
+    super.key,
+    required this.controller,
+    required this.page,
+    required this.config,
+    required this.bookmarkKeys,
+  });
+
+  final QuranPagesController controller;
+  final QuranPageModel page;
+  final QuranPageCanvasModeScreen config;
+  final Set<int> bookmarkKeys;
+
+  static const _horizontalPadding = 10.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final fontFamily = controller.fontFamilyForPage(page.pageNumber);
+    final headerStyle = TextStyle(color: config.fontColor, fontSize: 14);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _HeaderText(
+                text: page.chapterModel.nameAr ?? '',
+                style: headerStyle,
+                clickable: config.isJuzClickable,
+                onTap: () => config.onClickJuzName?.call(page.chapterModel),
+              ),
+              _HeaderText(
+                text: page.surahModel.nameAr ?? '',
+                style: headerStyle,
+                clickable: config.isSurahClickable,
+                onTap: () => config.onClickSurahName?.call(page.surahModel),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
+            child: fontFamily == null
+                // Font not ready yet: a small spinner instead of a blank page.
+                ? Center(
+                    child: SizedBox.square(
+                      dimension: 32,
+                      child: CircularProgressIndicator(
+                          color: config.suraHeaderColor, strokeWidth: 2),
+                    ),
+                  )
+                : QuranCanvasPage(
+                    page: page,
+                    style: QuranPageStyle(
+                      fontFamily: fontFamily,
+                      textSize: 20,
+                      fontColor: config.fontColor,
+                      highlightColor: config.highlightColor,
+                      ayahNumberColor: config.ayahNumberColor,
+                      suraHeaderColor: config.suraHeaderColor,
+                      suraNameColor: config.suraNameColor,
+                      bookmarkHighlightColor: config.bookmarkHighlightColor,
+                      errorHighlightColor: config.errorHighlightColor,
+                      isBold: config.isFontBold,
+                      highlightType: config.highlightType,
+                      horizontalPadding: _horizontalPadding,
+                    ),
+                    suraHeaderImage: controller.suraHeaderImage,
+                    basmalaImage: controller.basmalaImage,
+                    ayaNumberToHighlight: config.ayaNumberInSuraToHighlight,
+                    surahIdToHighlight: config.surahIdToHighlight,
+                    bookmarkedAyaKeys: bookmarkKeys,
+                    errorWordLocations: config.errorWordLocations,
+                    onWordLongPressed: config.onWordLongPressed,
+                    onWordClicked: config.onWordClicked,
+                    onPageTap: config.onPageTap,
+                  ),
+          ),
+        ),
+        Text(toArabicNumber(page.pageNumber), style: headerStyle),
+      ],
+    );
+  }
+}
+
+class _HeaderText extends StatelessWidget {
+  const _HeaderText({
+    required this.text,
+    required this.style,
+    required this.clickable,
+    required this.onTap,
+  });
+
+  final String text;
+  final TextStyle style;
+  final bool clickable;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: clickable ? onTap : null,
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: style.copyWith(
+          decoration: clickable ? TextDecoration.underline : TextDecoration.none,
+          decorationColor: style.color,
+        ),
+      ),
+    );
+  }
+}
+
+/// One page drawn on a canvas, with tap / long-press on words.
+class QuranCanvasPage extends StatefulWidget {
+  const QuranCanvasPage({
+    super.key,
+    required this.page,
+    required this.style,
+    required this.suraHeaderImage,
+    required this.basmalaImage,
+    this.ayaNumberToHighlight = -1,
+    this.surahIdToHighlight = -1,
+    this.bookmarkedAyaKeys = const {},
+    this.errorWordLocations = const {},
+    this.onWordLongPressed,
+    this.onWordClicked,
+    this.onPageTap,
+  });
+
+  final QuranPageModel page;
+  final QuranPageStyle style;
+  final ui.Image? suraHeaderImage;
+  final ui.Image? basmalaImage;
+  final int ayaNumberToHighlight;
+  final int surahIdToHighlight;
+  final Set<int> bookmarkedAyaKeys;
+  final Set<String> errorWordLocations;
+  final QuranWordLongPressCallback? onWordLongPressed;
+  final void Function(WordModel word, int pageNumber)? onWordClicked;
+  final VoidCallback? onPageTap;
+
+  @override
+  State<QuranCanvasPage> createState() => _QuranCanvasPageState();
+}
+
+class _QuranCanvasPageState extends State<QuranCanvasPage> {
+  WordModel? _selectedWord;
+  int? _selectedAyah;
+  int? _selectedSurah;
+
+  QuranPageLayout? _layout;
+  Size? _layoutSize;
+  String? _layoutFont;
+  double? _layoutTextSize;
+
+  late Map<(int, int), List<WordModel>> _wordsByAyah;
+
+  @override
+  void initState() {
+    super.initState();
+    _indexWords();
+  }
+
+  @override
+  void didUpdateWidget(covariant QuranCanvasPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.page, widget.page)) {
+      _selectedWord = null;
+      _selectedAyah = null;
+      _selectedSurah = null;
+      _layout = null;
+      _indexWords();
+    }
+  }
+
+  void _indexWords() {
+    _wordsByAyah = {};
+    for (final line in widget.page.lines) {
+      for (final w in line.words) {
+        _wordsByAyah.putIfAbsent((w.surahId, w.ayah), () => []).add(w);
+      }
+    }
+  }
+
+  QuranPageLayout _layoutFor(Size size) {
+    final style = widget.style;
+    if (_layout != null &&
+        _layoutSize == size &&
+        _layoutFont == style.fontFamily &&
+        _layoutTextSize == style.textSize) {
+      return _layout!;
+    }
+    final measureStyle = TextStyle(
+        fontFamily: style.fontFamily, fontSize: style.textSize, height: 1);
+    final widths = <String, double>{};
+    final layout = QuranPageLayout.compute(
+      page: widget.page,
+      size: size,
+      measure: (glyph) => widths.putIfAbsent(glyph, () {
+        final painter = TextPainter(
+          text: TextSpan(text: glyph, style: measureStyle),
+          textDirection: TextDirection.rtl,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      }),
+    );
+    _layoutSize = size;
+    _layoutFont = style.fontFamily;
+    _layoutTextSize = style.textSize;
+    return _layout = layout;
+  }
+
+  void _onTapUp(TapUpDetails details) {
+    final layout = _layout;
+    setState(() {
+      _selectedWord = null;
+      _selectedAyah = null;
+      _selectedSurah = null;
+    });
+    final hit = layout?.wordAt(details.localPosition);
+    if (hit != null) widget.onWordClicked?.call(hit, widget.page.pageNumber);
+    // Always notify, so the host can clear any external highlight.
+    widget.onPageTap?.call();
+  }
+
+  void _onLongPress(LongPressStartDetails details) {
+    final layout = _layout;
+    final hit = layout?.wordAt(details.localPosition);
+    if (layout == null || hit == null) return;
+    final ayaMode = widget.style.highlightType == QuranConstants.highlightTypeAya;
+    setState(() {
+      _selectedAyah = ayaMode ? hit.ayah : null;
+      _selectedWord = ayaMode ? null : hit;
+      _selectedSurah = hit.surahId;
+    });
+    final local = layout.rectOf(hit) ?? Rect.zero;
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box?.localToGlobal(Offset.zero) ?? Offset.zero;
+    widget.onWordLongPressed?.call(
+      widget.style.highlightType,
+      hit,
+      local.shift(origin),
+      _selectedAyah,
+      _wordsByAyah[(hit.surahId, hit.ayah)] ?? const [],
+      widget.page.pageNumber,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final size = constraints.biggest;
+      final layout = _layoutFor(size);
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: _onTapUp,
+        onLongPressStart: _onLongPress,
+        child: CustomPaint(
+          size: size,
+          painter: QuranPagePainter(
+            layout: layout,
+            style: widget.style,
+            suraHeaderImage: widget.suraHeaderImage,
+            basmalaImage: widget.basmalaImage,
+            highlight: QuranPageHighlight(
+              selectedWord: _selectedWord,
+              selectedAyah: _selectedAyah,
+              selectedSurah: _selectedSurah,
+              ayaNumberToHighlight: widget.ayaNumberToHighlight,
+              surahIdToHighlight: widget.surahIdToHighlight,
+              bookmarkedAyaKeys: widget.bookmarkedAyaKeys,
+              errorWordLocations: widget.errorWordLocations,
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
