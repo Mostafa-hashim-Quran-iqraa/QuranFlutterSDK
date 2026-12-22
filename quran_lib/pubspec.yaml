@@ -3,7 +3,7 @@ description: >-
   Flutter SDK for rendering the Holy Quran (Mushaf) — canvas page rendering,
   word-level interaction, bookmarks, search, juz/surah index and runtime asset
   downloading.
-version: 1.1.1
+version: 1.2.0
 publish_to: none
 
 environment:

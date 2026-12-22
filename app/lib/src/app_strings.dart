@@ -40,6 +40,7 @@ class AppStrings {
       _t('Error Word Color', 'لون الكلمة التى بها خطأ تحفيظ');
   String get display => _t('Display', 'العرض');
   String get fontSize => _t('Font size', 'حجم الخط');
+  String get quarterToast => _t('Hizb and quarter message', 'تنبيه الحزب والربع');
   String get juzAndSuraNames => _t('Juz and sura names', 'اسم الجزء والسورة فوق الصفحة');
   String get bookmarks => _t('Bookmarks', 'المرجعيات');
   String get openQuranIndex => _t('Open Quran Index', 'فتح فهرس المصحف');

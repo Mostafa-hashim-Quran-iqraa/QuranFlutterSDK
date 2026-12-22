@@ -135,9 +135,15 @@ class QuranController extends ChangeNotifier {
   // ── Display ─────────────────────────────────────────────────────────────
   double fontScale = 1;
   bool showHeader = true;
+  bool showQuarterToast = true;
 
   void setFontScale(double value) {
     fontScale = value;
+    _notify();
+  }
+
+  void setShowQuarterToast(bool value) {
+    showQuarterToast = value;
     _notify();
   }
 

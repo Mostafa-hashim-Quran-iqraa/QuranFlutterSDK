@@ -31,7 +31,7 @@ dependencies:
     git:
       url: https://github.com/Mostafa-hashim-Quran-iqraa/QuranFlutterSDK.git
       path: quran_lib     # the package lives in this sub-folder of the repo
-      ref: v1.1.1         # a tag (recommended), a branch, or a commit
+      ref: v1.2.0         # a tag (recommended), a branch, or a commit
 ```
 
 - Pin `ref` to a tag so a project does not change when new commits land. To move a project
@@ -92,6 +92,7 @@ QuranPageCanvasModeScreen(
   fontScale: 1.5,                            // 1 = the printed page
   showHeader: false,                         // hide the juz and surah names
   headerColor: Colors.grey,                  // their colour (default: fontColor)
+  showQuarterToast: true,                    // "ربع الحزب 2" on turning to its page (default: false)
   loadingBuilder: (context, progress) => ..., // progress: 0-1, or null
   errorBuilder: (context, retry) => ...,
 )

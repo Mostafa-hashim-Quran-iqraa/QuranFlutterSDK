@@ -10,6 +10,7 @@ import '../quran_data_guard.dart';
 import '../quran_lib_strings.dart';
 import '../quran_page_navigator.dart';
 import '../quran_pages_controller.dart';
+import '../widgets/quran_quarter_toast.dart';
 import '../widgets/quran_status_views.dart';
 import 'quran_page_cache.dart';
 import 'quran_page_layout.dart';
@@ -46,6 +47,7 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
     this.fontColor = QuranColors.black,
     this.showHeader = true,
     this.headerColor,
+    this.showQuarterToast = false,
     this.suraHeaderColor = QuranColors.greenDark,
     this.suraNameColor = QuranColors.greenDark,
     this.highlightColor = QuranColors.colorPrimaryMoreLight,
@@ -89,6 +91,12 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
 
   /// Colour of those names; [fontColor] when null.
   final Color? headerColor;
+
+  /// Names the hizb, or its quarter, half or three quarters, in a short message
+  /// when the reader turns to the page where it starts. It is drawn in
+  /// [fontColor], with [pageBackground] for the text.
+  final bool showQuarterToast;
+
   final Color suraHeaderColor;
   final Color suraNameColor;
   final Color highlightColor;
@@ -181,6 +189,7 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
   );
   late PageController _pageController;
   int _currentPage = 0;
+  final _visiblePage = ValueNotifier(0);
 
   QuranPageStyle? _styleFor(int index) {
     final fontFamily = _controller.fontFamilyForPage(index + 1);
@@ -210,6 +219,7 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentPage = _indexOf(config.pageToOpen);
+    _visiblePage.value = _currentPage + 1;
     _cache.moveTo(_currentPage);
     // A page's font has loaded, or all the pages.
     _controller.addListener(_cache.schedule);
@@ -262,6 +272,7 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
     config.navigator?.removeListener(_onNavigatorRequest);
     WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
+    _visiblePage.dispose();
     _controller.removeListener(_cache.schedule);
     _cache.dispose();
     _controller.dispose();
@@ -270,6 +281,7 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
 
   void _onPageChanged(int index) {
     _currentPage = index;
+    _visiblePage.value = index + 1;
     _cache.moveTo(index);
     config.navigator?.reportCurrentPage(index + 1);
     _controller.preloadFontsAround(index + 1, range: 3);
@@ -300,34 +312,40 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
           final bookmarkKeys = {
             for (final (s, a) in config.bookmarkedAyas) QuranPageHighlight.ayaKey(s, a),
           };
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Listener(
-              onPointerDown: (_) => _cache.isHeld = true,
-              onPointerUp: (_) => _cache.isHeld = false,
-              onPointerCancel: (_) => _cache.isHeld = false,
-              child: NotificationListener<ScrollNotification>(
-                onNotification: _turn.onNotification,
-                child: PageView.builder(
-                  controller: _pageController,
-                  reverse: config.isReversePager,
-                  // The physics below do it.
-                  pageSnapping: false,
-                  physics: QuranPagePhysics(_turn),
-                  itemCount: QuranConstants.totalPages,
-                  onPageChanged: _onPageChanged,
-                  itemBuilder: (context, index) {
-                    if (index >= _controller.pages.length) return const SizedBox.expand();
-                    return _QuranPageItem(
-                      key: ValueKey(index),
-                      index: index,
-                      cache: _cache,
-                      page: _controller.pages[index],
-                      style: _styleFor(index),
-                      config: config,
-                      bookmarkKeys: bookmarkKeys,
-                    );
-                  },
+          return QuranQuarterToast(
+            enabled: config.showQuarterToast,
+            page: _visiblePage,
+            background: config.fontColor,
+            foreground: config.pageBackground,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Listener(
+                onPointerDown: (_) => _cache.isHeld = true,
+                onPointerUp: (_) => _cache.isHeld = false,
+                onPointerCancel: (_) => _cache.isHeld = false,
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _turn.onNotification,
+                  child: PageView.builder(
+                    controller: _pageController,
+                    reverse: config.isReversePager,
+                    // The physics below do it.
+                    pageSnapping: false,
+                    physics: QuranPagePhysics(_turn),
+                    itemCount: QuranConstants.totalPages,
+                    onPageChanged: _onPageChanged,
+                    itemBuilder: (context, index) {
+                      if (index >= _controller.pages.length) return const SizedBox.expand();
+                      return _QuranPageItem(
+                        key: ValueKey(index),
+                        index: index,
+                        cache: _cache,
+                        page: _controller.pages[index],
+                        style: _styleFor(index),
+                        config: config,
+                        bookmarkKeys: bookmarkKeys,
+                      );
+                    },
+                  ),
                 ),
               ),
             ),

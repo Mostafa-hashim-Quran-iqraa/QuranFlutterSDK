@@ -221,6 +221,7 @@ class _QuranScreenState extends State<QuranScreen> {
                           isFontBold: config.isBoldFont,
                           fontScale: _controller.fontScale,
                           showHeader: _controller.showHeader,
+                          showQuarterToast: _controller.showQuarterToast,
                           headerColor: fontColor.withValues(alpha: 0.6),
                           loadingBuilder: (context, progress) => Center(
                             child: CircularProgressIndicator(
@@ -386,6 +387,15 @@ class _DisplaySheet extends StatelessWidget {
                   Switch(
                     value: controller.showHeader,
                     onChanged: controller.setShowHeader,
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(child: Text(strings.quarterToast, style: style)),
+                  Switch(
+                    value: controller.showQuarterToast,
+                    onChanged: controller.setShowQuarterToast,
                   ),
                 ],
               ),

@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../models/quran_models.dart';
+
 /// The few user-facing strings of the SDK, in English and Arabic.
 /// The language follows the app locale (`Localizations.localeOf`).
 class QuranLibStrings {
@@ -28,4 +30,16 @@ class QuranLibStrings {
       _ar ? 'تعذر تحميل صفحات المصحف' : 'Could not load the Quran pages';
   String get copy => _ar ? 'نسخ' : 'Copy';
   String get share => _ar ? 'مشاركة' : 'Share';
+
+  /// `الحزب 2`, `ربع الحزب 2`, `نصف الحزب 2` or `ثلاثة أرباع الحزب 2`.
+  String quarterName(QuarterIndexItem quarter) {
+    final number = quarter.hizbId;
+    final ar = 'الحزب $number';
+    return switch (quarter.numberInHizb) {
+      1 => _ar ? ar : 'Hizb $number',
+      2 => _ar ? 'ربع $ar' : 'Quarter of hizb $number',
+      3 => _ar ? 'نصف $ar' : 'Half of hizb $number',
+      _ => _ar ? 'ثلاثة أرباع $ar' : 'Three quarters of hizb $number',
+    };
+  }
 }

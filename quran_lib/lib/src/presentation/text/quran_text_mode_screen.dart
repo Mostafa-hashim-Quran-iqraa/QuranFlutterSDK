@@ -9,6 +9,7 @@ import '../quran_colors.dart';
 import '../quran_data_guard.dart';
 import '../quran_lib_strings.dart';
 import '../quran_pages_controller.dart';
+import '../widgets/quran_quarter_toast.dart';
 import '../widgets/quran_status_views.dart';
 
 /// Mushaf pager built from text widgets (the Android `QuranPageTextModeScreen`).
@@ -25,6 +26,7 @@ class QuranPageTextModeScreen extends StatefulWidget {
     this.fontColor = QuranColors.black,
     this.showHeader = true,
     this.headerColor,
+    this.showQuarterToast = false,
     this.suraHeaderColor = QuranColors.greenDark,
     this.suraNameColor = QuranColors.greenDark,
     this.ayahNumberColor = QuranColors.redLight,
@@ -52,6 +54,12 @@ class QuranPageTextModeScreen extends StatefulWidget {
 
   /// Colour of those names; [fontColor] when null.
   final Color? headerColor;
+
+  /// Names the hizb, or its quarter, half or three quarters, in a short message
+  /// when the reader turns to the page where it starts. It is drawn in
+  /// [fontColor], with [pageBackground] for the text.
+  final bool showQuarterToast;
+
   final Color suraHeaderColor;
   final Color suraNameColor;
   final Color ayahNumberColor;
@@ -101,6 +109,7 @@ class _TextPagerState extends State<_TextPager> {
   final _controller = QuranPagesController();
   late PageController _pageController;
   int _currentPage = 0;
+  final _visiblePage = ValueNotifier(0);
 
   QuranPageTextModeScreen get config => widget.config;
 
@@ -108,6 +117,7 @@ class _TextPagerState extends State<_TextPager> {
   void initState() {
     super.initState();
     _currentPage = config.pageToOpen.clamp(1, QuranConstants.totalPages) - 1;
+    _visiblePage.value = _currentPage + 1;
     _pageController = PageController(initialPage: _currentPage);
     _controller.load(config.quranPagesVersion);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -134,6 +144,7 @@ class _TextPagerState extends State<_TextPager> {
   @override
   void dispose() {
     _pageController.dispose();
+    _visiblePage.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -159,60 +170,67 @@ class _TextPagerState extends State<_TextPager> {
               onRetry: retry,
             );
           }
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: PageView.builder(
-              controller: _pageController,
-              reverse: config.isReversePager,
-              itemCount: QuranConstants.totalPages,
-              onPageChanged: (index) {
-                _currentPage = index;
-                _controller.preloadFontsAround(index + 1, range: 3);
-                config.onPageChanged?.call(index + 1);
-              },
-              itemBuilder: (context, index) {
-                if (index >= _controller.pages.length) return const SizedBox.expand();
-                final page = _controller.pages[index];
-                final family = _controller.fontFamilyForPage(page.pageNumber);
-                final numberStyle = TextStyle(color: config.fontColor, fontSize: 14);
-                final headerStyle =
-                    numberStyle.copyWith(color: config.headerColor ?? config.fontColor);
-                return Column(
-                  children: [
-                    if (config.showHeader) Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          _clickableText(page.chapterModel.nameAr ?? '', headerStyle,
-                              config.isJuzClickable,
-                              () => config.onClickJuzName?.call(page.chapterModel)),
-                          _clickableText(page.surahModel.nameAr ?? '', headerStyle,
-                              config.isSurahClickable,
-                              () => config.onClickSurahName?.call(page.surahModel)),
-                        ],
+          return QuranQuarterToast(
+            enabled: config.showQuarterToast,
+            page: _visiblePage,
+            background: config.fontColor,
+            foreground: config.pageBackground,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: PageView.builder(
+                controller: _pageController,
+                reverse: config.isReversePager,
+                itemCount: QuranConstants.totalPages,
+                onPageChanged: (index) {
+                  _currentPage = index;
+                  _visiblePage.value = index + 1;
+                  _controller.preloadFontsAround(index + 1, range: 3);
+                  config.onPageChanged?.call(index + 1);
+                },
+                itemBuilder: (context, index) {
+                  if (index >= _controller.pages.length) return const SizedBox.expand();
+                  final page = _controller.pages[index];
+                  final family = _controller.fontFamilyForPage(page.pageNumber);
+                  final numberStyle = TextStyle(color: config.fontColor, fontSize: 14);
+                  final headerStyle =
+                      numberStyle.copyWith(color: config.headerColor ?? config.fontColor);
+                  return Column(
+                    children: [
+                      if (config.showHeader) Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _clickableText(page.chapterModel.nameAr ?? '', headerStyle,
+                                config.isJuzClickable,
+                                () => config.onClickJuzName?.call(page.chapterModel)),
+                            _clickableText(page.surahModel.nameAr ?? '', headerStyle,
+                                config.isSurahClickable,
+                                () => config.onClickSurahName?.call(page.surahModel)),
+                          ],
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: family == null
-                          ? Center(
-                              child: SizedBox.square(
-                                dimension: 32,
-                                child: CircularProgressIndicator(
-                                    color: config.suraHeaderColor, strokeWidth: 2),
+                      Expanded(
+                        child: family == null
+                            ? Center(
+                                child: SizedBox.square(
+                                  dimension: 32,
+                                  child: CircularProgressIndicator(
+                                      color: config.suraHeaderColor, strokeWidth: 2),
+                                ),
+                              )
+                            : _TextPage(
+                                key: ValueKey(page.pageNumber),
+                                page: page,
+                                fontFamily: family,
+                                config: config,
                               ),
-                            )
-                          : _TextPage(
-                              key: ValueKey(page.pageNumber),
-                              page: page,
-                              fontFamily: family,
-                              config: config,
-                            ),
-                    ),
-                    Text(toArabicNumber(page.pageNumber), style: numberStyle),
-                  ],
-                );
-              },
+                      ),
+                      Text(toArabicNumber(page.pageNumber), style: numberStyle),
+                    ],
+                  );
+                },
+              ),
             ),
           );
         },
