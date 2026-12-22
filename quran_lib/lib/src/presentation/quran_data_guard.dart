@@ -6,6 +6,13 @@ import 'quran_colors.dart';
 import 'quran_lib_strings.dart';
 import 'widgets/quran_status_views.dart';
 
+/// Builds what is shown while the Mushaf loads. [progress] is 0–1 while its
+/// files download, otherwise null.
+typedef QuranLoadingBuilder = Widget Function(BuildContext context, double? progress);
+
+/// Builds what is shown when the Mushaf could not be downloaded or opened.
+typedef QuranErrorBuilder = Widget Function(BuildContext context, VoidCallback retry);
+
 /// Guards any widget that needs the Quran runtime assets.
 ///
 /// Shows a download / extraction progress screen while the required files are
@@ -24,6 +31,8 @@ class QuranDataGuard extends StatefulWidget {
     super.key,
     this.versionNumber = QuranConstants.versionKingFahd1441,
     this.needsFonts = true,
+    this.loadingBuilder,
+    this.errorBuilder,
     required this.child,
   });
 
@@ -32,6 +41,10 @@ class QuranDataGuard extends StatefulWidget {
 
   /// False for screens that only need the DB + JSON.
   final bool needsFonts;
+
+  /// Replace the SDK's own progress and error screens.
+  final QuranLoadingBuilder? loadingBuilder;
+  final QuranErrorBuilder? errorBuilder;
   final Widget child;
 
   @override
@@ -65,10 +78,19 @@ class _QuranDataGuardState extends State<QuranDataGuard> {
   @override
   Widget build(BuildContext context) {
     final strings = QuranLibStrings.of(context);
+    final loading = widget.loadingBuilder;
+    final error = widget.errorBuilder;
+    void retry() =>
+        _controller.retry(widget.versionNumber, needsFonts: widget.needsFonts);
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => switch (_controller.state) {
         QuranSetupDone() => widget.child,
+        QuranSetupError() when error != null => error(context, retry),
+        QuranSetupDownloading(:final progress) when loading != null =>
+          loading(context, progress / 100),
+        QuranSetupIdle() || QuranSetupExtracting() when loading != null =>
+          loading(context, null),
         QuranSetupIdle() => const _WhiteBox(child: QuranLoader(size: 36)),
         QuranSetupDownloading(:final step, :final progress) => _SetupProgress(
             title: strings.holyQuran,
@@ -87,8 +109,7 @@ class _QuranDataGuardState extends State<QuranDataGuard> {
               title: strings.downloadingFailed,
               message: message ?? strings.errorWhileDownloadingFiles,
               retryLabel: strings.tryAgain,
-              onRetry: () => _controller.retry(widget.versionNumber,
-                  needsFonts: widget.needsFonts),
+              onRetry: retry,
             ),
           ),
       },

@@ -1,7 +1,11 @@
 import 'package:quran_lib/src/data/quran_index_builder.dart';
 import 'package:quran_lib/src/data/quran_page_builder.dart';
+import 'package:quran_lib/src/data/quran_quarters.dart';
 import 'package:quran_lib/src/models/quran_models.dart';
+import 'package:quran_lib/src/presentation/canvas/quran_page_layout.dart';
+import 'package:quran_lib/src/presentation/canvas/quran_page_painter.dart';
 import 'package:quran_lib/src/util/arabic_utils.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 QuranFileResponseModel _fixture() => QuranFileResponseModel.fromJson({
@@ -115,6 +119,82 @@ void main() {
       expect(list.map((s) => s.surahId), [1, 2]);
       expect(list[1].ayaCount, 286);
       expect(list[1].page, 2);
+    });
+  });
+
+  test('surah names get their hamza', () {
+    String? name(String n) => SurahModel.fromJson({'name_ar': n}).nameAr;
+    expect(name('ال عمران'), 'آل عمران');
+    expect(name('الانعام'), 'الأنعام');
+    expect(name('البقرة'), 'البقرة');
+  });
+
+  test('a quarter knows its juz and hizb', () {
+    final quarters = buildQuarters(_fixture());
+    expect(quarters.map((q) => (q.surahId, q.aya, q.page)), [(1, 1, 1), (2, 142, 22)]);
+    final second = quarters.last;
+    expect(second.number, 9);
+    expect((second.juzId, second.hizbId, second.numberInJuz, second.numberInHizb), (2, 3, 1, 1));
+  });
+
+  group('page layout', () {
+    WordModel word(int id, {String text = 'x', String glyph = 'x'}) => WordModel(
+        id: id, glyph: glyph, wordText: text, surahId: 1, surahName: '',
+        chapterId: 1, chapterName: '', ayah: 1, word: id, location: '1:1:$id');
+    LineModel line(int n, List<WordModel> words, {String type = 'ayah', bool centered = false}) =>
+        LineModel(lineNumber: n, isCentered: centered, surahId: 1, surahName: '',
+            surahLigature: '', chapterId: 1, chapterName: '', lineType: type, words: words);
+    QuranPageLayout layout(List<LineModel> lines, double scale) => QuranPageLayout.compute(
+          page: QuranPageModel(pageNumber: 1, lines: lines,
+              surahModel: SurahModel.empty, chapterModel: ChapterModel.empty),
+          size: const Size(300, 640),
+          measure: (_) => 40,
+          fontScale: scale,
+        );
+    List<List<int>> rows(QuranPageLayout l) =>
+        [for (final line in l.lines) [for (final w in line.line.words) w.id]];
+
+    final page = [
+      line(1, const [], type: LineModel.lineTypeSurahName),
+      line(2, const [], type: LineModel.lineTypeBasmalah),
+      line(3, [for (var i = 1; i <= 7; i++) word(i)]),
+      line(4, [for (var i = 8; i <= 13; i++) word(i), word(14, text: '١')]),
+    ];
+
+    test('keeps the Mushaf lines at a scale of 1', () {
+      final l = layout(page, 1);
+      expect(rows(l), [<int>[], <int>[], [1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11, 12, 13, 14]]);
+      expect(l.size, const Size(300, 640));
+    });
+
+    test('flows the words into more lines above it', () {
+      final l = layout(page, 2);
+      expect(rows(l), [
+        <int>[], <int>[], [1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12],
+        [13, 14], // the aya's number stays with its last word
+      ]);
+      for (final (_, rect) in l.hitRects) {
+        expect(rect.left, greaterThanOrEqualTo(-0.01));
+        expect(rect.right, lessThanOrEqualTo(300.01));
+      }
+    });
+
+    test('grows past the screen when the lines do not fit', () {
+      final l = layout([for (var n = 1; n <= 15; n++)
+        line(n, [for (var i = 0; i < 7; i++) word(n * 10 + i)])], 2);
+      expect(l.size.height, greaterThan(640));
+      expect(l.hitRects.last.$2.bottom, closeTo(l.size.height, 0.01));
+    });
+
+    test('squeezes a word wider than the screen instead of cutting it', () {
+      final l = layout([line(1, [word(1)])], 10);
+      expect(l.hitRects.single.$2.left, closeTo(0, 0.01));
+      expect(l.hitRects.single.$2.right, closeTo(300, 0.01));
+    });
+
+    test('draws only the ۞ apart', () {
+      expect(quranGlyphParts(word(1, text: '۞ إِنَّ', glyph: 'ab')), ['a', 'b']);
+      expect(quranGlyphParts(word(1, text: 'ٱلنُّورَۖ', glyph: 'ab')), ['ab']);
     });
   });
 

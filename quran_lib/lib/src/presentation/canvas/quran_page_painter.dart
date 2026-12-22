@@ -17,6 +17,54 @@ Paint quranBoldStrokePaint(Color color, double fontSize) => Paint()
   ..strokeJoin = StrokeJoin.round
   ..color = color;
 
+/// The parts of [word] that are drawn apart, right to left, [quranPartGap] font
+/// sizes from each other. Only the ۞ is apart from the word after it: the page
+/// fonts kern it like a pause mark, which pulls it over the letters.
+List<String> quranGlyphParts(WordModel word) {
+  final glyph = word.glyph;
+  return word.wordText.startsWith('۞') && glyph.length > 1
+      ? [glyph[0], glyph.substring(1)]
+      : [glyph];
+}
+
+const quranPartGap = 0.14;
+
+/// Width of [word] in [style].
+double measureQuranWord(WordModel word, TextStyle style) {
+  final parts = quranGlyphParts(word);
+  var width = (parts.length - 1) * quranPartGap * style.fontSize!;
+  for (final part in parts) {
+    final painter = TextPainter(
+      text: TextSpan(text: part, style: style),
+      textDirection: TextDirection.rtl,
+    )..layout();
+    width += painter.width;
+    painter.dispose();
+  }
+  return width;
+}
+
+void _paintQuranWord(
+  Canvas canvas,
+  WordModel word,
+  TextStyle style, {
+  required double right,
+  required double baseline,
+}) {
+  var x = right;
+  for (final part in quranGlyphParts(word)) {
+    final painter = TextPainter(
+      text: TextSpan(text: part, style: style),
+      textDirection: TextDirection.rtl,
+    )..layout();
+    x -= painter.width;
+    final ascent = painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    painter.paint(canvas, Offset(x, baseline - ascent));
+    painter.dispose();
+    x -= quranPartGap * style.fontSize!;
+  }
+}
+
 /// Colours and options used to draw a page.
 @immutable
 class QuranPageStyle {
@@ -183,7 +231,8 @@ class QuranPagePainter extends CustomPainter {
         style: TextStyle(
           fontFamily: surahNameFontFamily,
           package: quranLibPackage,
-          fontSize: style.textSize * 1.4,
+          // The frame around it is as wide as the page at every font size.
+          fontSize: baseTextSize * 1.4,
           color: style.suraNameColor,
         ),
       ),
@@ -305,22 +354,10 @@ class QuranPagePainter extends CustomPainter {
           : isError
               ? style.errorHighlightColor
               : style.fontColor;
-      final painter = TextPainter(
-        text: TextSpan(text: word.glyph, style: style.glyphStyle(color)),
-        textDirection: TextDirection.rtl,
-      )..layout();
-      final ascent = painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
-      final offset = Offset(line.wordX[i], line.baseline - ascent);
-      painter.paint(canvas, offset);
-      painter.dispose();
-      if (style.isBold) {
-        final stroke = TextPainter(
-          text: TextSpan(text: word.glyph, style: style.glyphBoldStrokeStyle(color)),
-          textDirection: TextDirection.rtl,
-        )..layout();
-        stroke.paint(canvas, offset);
-        stroke.dispose();
-      }
+      void paint(TextStyle style) => _paintQuranWord(canvas, word, style,
+          right: line.wordX[i] + line.wordWidths[i], baseline: line.baseline);
+      paint(style.glyphStyle(color));
+      if (style.isBold) paint(style.glyphBoldStrokeStyle(color));
     }
 
     canvas.restore();

@@ -31,7 +31,7 @@ dependencies:
     git:
       url: https://github.com/Mostafa-hashim-Quran-iqraa/QuranFlutterSDK.git
       path: quran_lib     # the package lives in this sub-folder of the repo
-      ref: v1.0.0         # a tag (recommended), a branch, or a commit
+      ref: v1.1.0         # a tag (recommended), a branch, or a commit
 ```
 
 - Pin `ref` to a tag so a project does not change when new commits land. To move a project
@@ -53,16 +53,16 @@ dependencies:
 
 ### Releasing a new version
 
-1. Change `version:` in `quran_lib/pubspec.yaml` (e.g. `1.1.0`).
+1. Change `version:` in `quran_lib/pubspec.yaml` (e.g. `1.2.0`).
 2. Commit and push.
 3. Tag the commit and push the tag:
 
 ```powershell
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
-4. In each project, set `ref: v1.1.0` and run `flutter pub upgrade quran_lib`.
+4. In each project, set `ref: v1.2.0` and run `flutter pub upgrade quran_lib`.
 
 ### Minimal example
 
@@ -89,8 +89,17 @@ QuranPageCanvasModeScreen(
   onClickSurahName: (surah) { ... },
   onClickJuzName: (juz) { ... },
   onPageChanged: (page) { ... },
+  fontScale: 1.5,                            // 1 = the printed page
+  showHeader: false,                         // hide the juz and surah names
+  headerColor: Colors.grey,                  // their colour (default: fontColor)
+  loadingBuilder: (context, progress) => ..., // progress: 0-1, or null
+  errorBuilder: (context, retry) => ...,
 )
 ```
+
+**Font size.** At `fontScale: 1` the page is the printed Mushaf's, line by line. Above it, the
+same words flow in order into as many lines as they need and the page scrolls down. Every page
+keeps its own words; no word is split. (`QuranPageTextModeScreen` has no `fontScale`.)
 
 `QuranPageCanvasModeScreen` wraps itself in `QuranDataGuard`, which downloads and
 extracts the database, JSON and per-page fonts (with progress and retry UI) before
@@ -105,7 +114,7 @@ Other public API:
 | `QuranPageTextModeScreen`                | `QuranPageTextModeScreen`                        |
 | `QuranDataGuard`                         | `QuranDataGuard`                                 |
 | Hilt-injected `QuranRepository`          | `QuranLib.repository`                            |
-| `QuranSearchUseCase`                     | `QuranLib.search` (`searchAyas`, `getJuzIndex`, `getSurahList`) |
+| `QuranSearchUseCase`                     | `QuranLib.search` (`searchAyas`, `getJuzIndex`, `getSurahList`, `getQuarters`) |
 | `QuranDownloadManager`                   | `QuranDownloadManager` / `QuranSetupController`  |
 | `pageToOpen` state change                | `QuranPageNavigator.goToPage(page)`              |
 
@@ -125,4 +134,11 @@ Storage defaults to `<app support dir>/quran_lib`; override with `QuranLib.setSt
 ```powershell
 cd quran_lib
 flutter test
+```
+
+To also check all 604 pages with the real files (every word at every font size), point it at a
+folder the SDK has downloaded to:
+
+```powershell
+flutter test --dart-define=QURAN_DATA=<folder>
 ```

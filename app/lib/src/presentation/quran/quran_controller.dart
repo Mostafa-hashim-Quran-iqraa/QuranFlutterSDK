@@ -132,13 +132,29 @@ class QuranController extends ChangeNotifier {
     _notify();
   }
 
+  // ── Display ─────────────────────────────────────────────────────────────
+  double fontScale = 1;
+  bool showHeader = true;
+
+  void setFontScale(double value) {
+    fontScale = value;
+    _notify();
+  }
+
+  void setShowHeader(bool value) {
+    showHeader = value;
+    _notify();
+  }
+
   // ── Juz index ───────────────────────────────────────────────────────────
   List<JuzIndexItem> juzIndex = const [];
+  List<QuarterIndexItem> quarters = const [];
   int selectedJuzId = 1;
 
   Future<void> loadIndex() async {
     if (juzIndex.isNotEmpty) return;
     try {
+      quarters = await _search.getQuarters();
       juzIndex = await _search.getJuzIndex();
     } on Object {
       juzIndex = const [];

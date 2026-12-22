@@ -38,6 +38,9 @@ class AppStrings {
       _t('Bookmark Highlight Color', 'لون تحديد مرجعيات الآيات');
   String get errorHighlightColor =>
       _t('Error Word Color', 'لون الكلمة التى بها خطأ تحفيظ');
+  String get display => _t('Display', 'العرض');
+  String get fontSize => _t('Font size', 'حجم الخط');
+  String get juzAndSuraNames => _t('Juz and sura names', 'اسم الجزء والسورة فوق الصفحة');
   String get bookmarks => _t('Bookmarks', 'المرجعيات');
   String get openQuranIndex => _t('Open Quran Index', 'فتح فهرس المصحف');
 }

@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../../models/quran_models.dart';
 import '../../quran_constants.dart';
 import '../../util/arabic_utils.dart';
-import '../canvas/quran_page_painter.dart' show quranBoldStrokePaint;
+import '../canvas/quran_page_painter.dart' show quranBoldStrokePaint, quranGlyphParts, quranPartGap;
 import '../quran_colors.dart';
 import '../quran_data_guard.dart';
 import '../quran_lib_strings.dart';
@@ -23,6 +23,8 @@ class QuranPageTextModeScreen extends StatefulWidget {
     this.isReversePager = false,
     this.pageBackground = QuranColors.white,
     this.fontColor = QuranColors.black,
+    this.showHeader = true,
+    this.headerColor,
     this.suraHeaderColor = QuranColors.greenDark,
     this.suraNameColor = QuranColors.greenDark,
     this.ayahNumberColor = QuranColors.redLight,
@@ -36,12 +38,20 @@ class QuranPageTextModeScreen extends StatefulWidget {
     this.onClickSurahName,
     this.onPageChanged,
     this.onShare,
+    this.loadingBuilder,
+    this.errorBuilder,
   });
 
   final int quranPagesVersion;
   final bool isReversePager;
   final Color pageBackground;
   final Color fontColor;
+
+  /// Shows the juz and surah names above every page.
+  final bool showHeader;
+
+  /// Colour of those names; [fontColor] when null.
+  final Color? headerColor;
   final Color suraHeaderColor;
   final Color suraNameColor;
   final Color ayahNumberColor;
@@ -61,6 +71,10 @@ class QuranPageTextModeScreen extends StatefulWidget {
   /// hidden when null.
   final ValueChanged<String>? onShare;
 
+  /// Replace the SDK's own progress and error screens.
+  final QuranLoadingBuilder? loadingBuilder;
+  final QuranErrorBuilder? errorBuilder;
+
   @override
   State<QuranPageTextModeScreen> createState() => _QuranPageTextModeScreenState();
 }
@@ -69,6 +83,8 @@ class _QuranPageTextModeScreenState extends State<QuranPageTextModeScreen> {
   @override
   Widget build(BuildContext context) => QuranDataGuard(
         versionNumber: widget.quranPagesVersion,
+        loadingBuilder: widget.loadingBuilder,
+        errorBuilder: widget.errorBuilder,
         child: _TextPager(config: widget),
       );
 }
@@ -130,13 +146,17 @@ class _TextPagerState extends State<_TextPager> {
       child: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) {
-          if (_controller.isLoading) return const QuranLoader();
+          if (_controller.isLoading) {
+            return config.loadingBuilder?.call(context, null) ?? const QuranLoader();
+          }
           if (_controller.hasError) {
+            void retry() => _controller.load(config.quranPagesVersion);
+            if (config.errorBuilder case final error?) return error(context, retry);
             return QuranErrorView(
               title: strings.error,
               message: strings.errorLoadingQuran,
               retryLabel: strings.tryAgain,
-              onRetry: () => _controller.load(config.quranPagesVersion),
+              onRetry: retry,
             );
           }
           return Padding(
@@ -154,10 +174,12 @@ class _TextPagerState extends State<_TextPager> {
                 if (index >= _controller.pages.length) return const SizedBox.expand();
                 final page = _controller.pages[index];
                 final family = _controller.fontFamilyForPage(page.pageNumber);
-                final headerStyle = TextStyle(color: config.fontColor, fontSize: 14);
+                final numberStyle = TextStyle(color: config.fontColor, fontSize: 14);
+                final headerStyle =
+                    numberStyle.copyWith(color: config.headerColor ?? config.fontColor);
                 return Column(
                   children: [
-                    Padding(
+                    if (config.showHeader) Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -187,7 +209,7 @@ class _TextPagerState extends State<_TextPager> {
                               config: config,
                             ),
                     ),
-                    Text(toArabicNumber(page.pageNumber), style: headerStyle),
+                    Text(toArabicNumber(page.pageNumber), style: numberStyle),
                   ],
                 );
               },
@@ -295,28 +317,26 @@ class _TextPageState extends State<_TextPage> {
   Widget build(BuildContext context) {
     final config = widget.config;
     final fontSize = MediaQuery.sizeOf(context).width * 0.055;
-    Widget wordText(String glyph, Color color) {
-      final fill = Text(
-        glyph,
-        style: TextStyle(
-          fontFamily: widget.fontFamily,
-          fontSize: fontSize,
-          color: color,
-          height: 1.2,
-        ),
-      );
+    Widget wordText(WordModel word, Color color) {
+      Widget text(TextStyle style) {
+        final parts = [
+          for (final part in quranGlyphParts(word)) Text(part, style: style),
+        ];
+        if (parts.length == 1) return parts.single;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: fontSize * quranPartGap,
+          children: parts,
+        );
+      }
+
+      final style = TextStyle(
+          fontFamily: widget.fontFamily, fontSize: fontSize, height: 1.2);
+      final fill = text(style.copyWith(color: color));
       if (!config.isFontBold) return fill;
       return Stack(children: [
         fill,
-        Text(
-          glyph,
-          style: TextStyle(
-            fontFamily: widget.fontFamily,
-            fontSize: fontSize,
-            height: 1.2,
-            foreground: quranBoldStrokePaint(color, fontSize),
-          ),
-        ),
+        text(style.copyWith(foreground: quranBoldStrokePaint(color, fontSize))),
       ]);
     }
 
@@ -379,7 +399,7 @@ class _TextPageState extends State<_TextPage> {
                                   child: Container(
                                     color: _isSelected(word) ? config.highlightColor : null,
                                     child: wordText(
-                                      word.glyph,
+                                      word,
                                       word.isAyahNumber
                                           ? config.ayahNumberColor
                                           : config.fontColor,

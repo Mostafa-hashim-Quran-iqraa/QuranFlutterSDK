@@ -103,6 +103,23 @@ class ChapterModel {
       );
 }
 
+/// Surah names that `quran.json` spells without their hamza or madda.
+const _surahNameFixes = {
+  'ال عمران': 'آل عمران',
+  'الانعام': 'الأنعام',
+  'الاعراف': 'الأعراف',
+  'الانفال': 'الأنفال',
+  'ابراهيم': 'إبراهيم',
+  'الاسراء': 'الإسراء',
+  'الانبياء': 'الأنبياء',
+  'الاحزاب': 'الأحزاب',
+  'الاحقاف': 'الأحقاف',
+  'الانسان': 'الإنسان',
+  'النبا': 'النبأ',
+  'الاعلى': 'الأعلى',
+  'الاخلاص': 'الإخلاص',
+};
+
 /// A surah as it appears in `quran.json`.
 class SurahModel {
   const SurahModel({
@@ -142,18 +159,21 @@ class SurahModel {
   /// The juz entries this surah spans.
   final List<ChapterModel> chapters;
 
-  factory SurahModel.fromJson(Map<String, dynamic> json) => SurahModel(
-        id: readInt(json['id']),
-        chapterId: readInt(json['chapter_id']),
-        name: readString(json['name']),
-        nameAr: readString(json['name_ar']),
-        nameEn: readString(json['name_en']),
-        ligature: readString(json['ligature']) ?? '',
-        pageNumber: readInt(json['page_number'] ?? json['page']),
-        ayaNumbers: readInt(json['aya_numbers'] ?? json['verses_count']),
-        ayas: readList(json['ayas'], AyaModel.fromJson),
-        chapters: readList(json['chapters'], ChapterModel.fromJson),
-      );
+  factory SurahModel.fromJson(Map<String, dynamic> json) {
+    final nameAr = readString(json['name_ar']);
+    return SurahModel(
+      id: readInt(json['id']),
+      chapterId: readInt(json['chapter_id']),
+      name: readString(json['name']),
+      nameAr: _surahNameFixes[nameAr] ?? nameAr,
+      nameEn: readString(json['name_en']),
+      ligature: readString(json['ligature']) ?? '',
+      pageNumber: readInt(json['page_number'] ?? json['page']),
+      ayaNumbers: readInt(json['aya_numbers'] ?? json['verses_count']),
+      ayas: readList(json['ayas'], AyaModel.fromJson),
+      chapters: readList(json['chapters'], ChapterModel.fromJson),
+    );
+  }
 }
 
 /// Root of `quran.json`.
@@ -318,6 +338,18 @@ class LineModel {
   final String chapterName;
   final String? lineType;
   final List<WordModel> words;
+
+  LineModel copyWith({List<WordModel>? words, bool? isCentered}) => LineModel(
+        lineNumber: lineNumber,
+        isCentered: isCentered ?? this.isCentered,
+        surahId: surahId,
+        surahName: surahName,
+        surahLigature: surahLigature,
+        chapterId: chapterId,
+        chapterName: chapterName,
+        lineType: lineType,
+        words: words ?? this.words,
+      );
 }
 
 /// A full Mushaf page.
@@ -367,6 +399,42 @@ class JuzIndexItem {
   final int juzId;
   final String juzNameAr;
   final List<SurahIndexEntry> surahs;
+}
+
+/// A quarter of a hizb (rub), where a ۞ is printed unless a surah starts there.
+class QuarterIndexItem {
+  const QuarterIndexItem({
+    required this.number,
+    required this.surahId,
+    required this.surahNameAr,
+    required this.aya,
+    required this.page,
+    required this.firstAyaText,
+  });
+
+  /// 1–240 in the whole Mushaf.
+  final int number;
+
+  /// The surah and the aya (number inside it) the quarter starts with.
+  final int surahId;
+  final String surahNameAr;
+  final int aya;
+  final int page;
+
+  /// Text (with tashkeel) of that aya, without the ۞.
+  final String firstAyaText;
+
+  /// 1–30.
+  int get juzId => (number - 1) ~/ 8 + 1;
+
+  /// 1–60.
+  int get hizbId => (number - 1) ~/ 4 + 1;
+
+  /// 1–8.
+  int get numberInJuz => (number - 1) % 8 + 1;
+
+  /// 1–4.
+  int get numberInHizb => (number - 1) % 4 + 1;
 }
 
 /// A lightweight surah entry for the surah list.

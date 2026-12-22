@@ -151,6 +151,12 @@ class _QuranScreenState extends State<QuranScreen> {
     }
   }
 
+  void _openDisplay() => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: config.bgColor,
+        builder: (_) => _DisplaySheet(controller: _controller, fontColor: config.fontColor),
+      );
+
   Future<void> _openIndex() async {
     _controller.loadIndex();
     final page = await showQuranIndexBottomSheet(
@@ -190,6 +196,7 @@ class _QuranScreenState extends State<QuranScreen> {
                   _AppBar(
                     fontColor: fontColor,
                     title: AppStrings.of(context).quran,
+                    onDisplay: _openDisplay,
                     onIndex: _openIndex,
                     onSearch: _controller.showSearch,
                   ),
@@ -212,6 +219,13 @@ class _QuranScreenState extends State<QuranScreen> {
                           isSurahClickable: config.isEnableSuraClick,
                           isJuzClickable: config.isEnableJuzClick,
                           isFontBold: config.isBoldFont,
+                          fontScale: _controller.fontScale,
+                          showHeader: _controller.showHeader,
+                          headerColor: fontColor.withValues(alpha: 0.6),
+                          loadingBuilder: (context, progress) => Center(
+                            child: CircularProgressIndicator(
+                                value: progress, color: fontColor),
+                          ),
                           pageToOpen: _controller.pageToOpen,
                           navigator: _controller.navigator,
                           ayaNumberInSuraToHighlight: _controller.ayaNumberInSuraToHighlight,
@@ -294,12 +308,14 @@ class _AppBar extends StatelessWidget {
   const _AppBar({
     required this.fontColor,
     required this.title,
+    required this.onDisplay,
     required this.onIndex,
     required this.onSearch,
   });
 
   final Color fontColor;
   final String title;
+  final VoidCallback onDisplay;
   final VoidCallback onIndex;
   final VoidCallback onSearch;
 
@@ -316,6 +332,11 @@ class _AppBar extends StatelessWidget {
           Text(title, style: TextStyle(color: fontColor, fontSize: 16)),
           const Spacer(),
           IconButton(
+            tooltip: AppStrings.of(context).display,
+            icon: Icon(Icons.text_fields, color: fontColor),
+            onPressed: onDisplay,
+          ),
+          IconButton(
             tooltip: 'Quran Index',
             icon: Icon(Icons.list, color: fontColor),
             onPressed: onIndex,
@@ -326,6 +347,51 @@ class _AppBar extends StatelessWidget {
             onPressed: onSearch,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Font size and the line above the page.
+class _DisplaySheet extends StatelessWidget {
+  const _DisplaySheet({required this.controller, required this.fontColor});
+
+  final QuranController controller;
+  final Color fontColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    final style = TextStyle(color: fontColor, fontSize: 16);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('${strings.fontSize}: ${controller.fontScale}×', style: style),
+              Slider(
+                value: controller.fontScale,
+                min: 1,
+                max: 2,
+                divisions: 4,
+                onChanged: controller.setFontScale,
+              ),
+              Row(
+                children: [
+                  Expanded(child: Text(strings.juzAndSuraNames, style: style)),
+                  Switch(
+                    value: controller.showHeader,
+                    onChanged: controller.setShowHeader,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

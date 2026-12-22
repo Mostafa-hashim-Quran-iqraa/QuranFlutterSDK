@@ -62,6 +62,11 @@ class _QuranIndexContentState extends State<_QuranIndexContent> {
     final selectedJuz =
         controller.juzIndex.where((j) => j.juzId == controller.selectedJuzId).firstOrNull;
 
+    final quarters = [
+      for (final q in controller.quarters)
+        if (q.juzId == controller.selectedJuzId) q,
+    ];
+
     return Column(
       children: [
         Padding(
@@ -114,15 +119,28 @@ class _QuranIndexContentState extends State<_QuranIndexContent> {
                         color: AppColors.gray100,
                         child: ListView.separated(
                           controller: _surahScroll,
-                          itemCount: selectedJuz?.surahs.length ?? 0,
+                          itemCount: (selectedJuz?.surahs.length ?? 0) + quarters.length,
                           separatorBuilder: (_, _) => Divider(
                               height: 0.5,
                               thickness: 0.5,
                               color: fontColor.withValues(alpha: 0.06)),
                           itemBuilder: (context, i) {
-                            final entry = selectedJuz!.surahs[i];
-                            return _SurahIndexItem(
-                              entry: entry,
+                            final surahs = selectedJuz!.surahs;
+                            if (i >= surahs.length) {
+                              final quarter = quarters[i - surahs.length];
+                              return _IndexItem(
+                                title: 'الحزب ${quarter.hizbId} - الربع ${quarter.numberInHizb}',
+                                page: quarter.page,
+                                text: quarter.firstAyaText,
+                                fontColor: fontColor,
+                                onTap: () => Navigator.of(context).pop(quarter.page),
+                              );
+                            }
+                            final entry = surahs[i];
+                            return _IndexItem(
+                              title: 'سورة ${entry.surahNameAr}',
+                              page: entry.page,
+                              text: entry.firstAyaText,
                               fontColor: fontColor,
                               onTap: () => Navigator.of(context).pop(entry.page),
                             );
@@ -187,10 +205,18 @@ class _JuzNumberItem extends StatelessWidget {
   }
 }
 
-class _SurahIndexItem extends StatelessWidget {
-  const _SurahIndexItem({required this.entry, required this.fontColor, required this.onTap});
+class _IndexItem extends StatelessWidget {
+  const _IndexItem({
+    required this.title,
+    required this.page,
+    required this.text,
+    required this.fontColor,
+    required this.onTap,
+  });
 
-  final SurahIndexEntry entry;
+  final String title;
+  final int page;
+  final String text;
   final Color fontColor;
   final VoidCallback onTap;
 
@@ -205,12 +231,12 @@ class _SurahIndexItem extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text('سورة ${entry.surahNameAr}',
+                Text(title,
                     style: TextStyle(
                         color: fontColor, fontSize: 15, fontWeight: FontWeight.bold)),
                 const SizedBox(width: 10),
                 Flexible(
-                  child: Text('صفحة (${entry.page})',
+                  child: Text('صفحة ($page)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -218,7 +244,7 @@ class _SurahIndexItem extends StatelessWidget {
                 ),
               ],
             ),
-            Text(entry.firstAyaText,
+            Text(text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: fontColor.withValues(alpha: 0.55), fontSize: 12)),

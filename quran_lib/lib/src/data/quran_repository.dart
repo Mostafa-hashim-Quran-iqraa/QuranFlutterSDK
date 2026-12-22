@@ -6,6 +6,7 @@ import '../models/quran_models.dart';
 import 'quran_database.dart';
 import 'quran_index_builder.dart';
 import 'quran_page_builder.dart';
+import 'quran_quarters.dart';
 import 'quran_storage.dart';
 
 /// Read access to the Quran data. Every screen of the SDK goes through it.
@@ -148,6 +149,10 @@ class QuranSearchUseCase {
   /// 30 juz entries, each with the surahs that appear in it.
   Future<List<JuzIndexItem>> getJuzIndex() =>
       _repository.getJuzIndexWithSurasInsideJuz();
+
+  /// The 240 quarters of the hizbs, in Mushaf order.
+  Future<List<QuarterIndexItem>> getQuarters() async =>
+      buildQuarters(await _repository.getQuranData());
 
   /// All 114 surahs sorted by number.
   Future<List<SurahListItem>> getSurahList() => _repository.getSurahList();

@@ -7,8 +7,11 @@ import '../../quran_constants.dart';
 /// Gap kept between words, in logical pixels.
 const wordGapPx = 1.0;
 
-/// Measures the advance width of a glyph with the page font.
-typedef GlyphMeasurer = double Function(String glyph);
+/// Size of the Mushaf text at a font scale of 1, in logical pixels.
+const baseTextSize = 20.0;
+
+/// Measures the advance width of a word with the page font at [baseTextSize].
+typedef GlyphMeasurer = double Function(WordModel word);
 
 /// Where every word of a page goes. Computed once per page/size and shared by
 /// the painter and the hit-testing.
@@ -39,11 +42,20 @@ class QuranPageLayout {
 
   /// Lays out [page] on a canvas of [size]. The 16 Mushaf lines share the
   /// height evenly; a page with fewer lines is centred vertically.
+  ///
+  /// With a [fontScale] above 1 the Mushaf lines no longer fit: the same words
+  /// flow, in order, into as many lines as they need, and the resulting
+  /// [QuranPageLayout.size] can be taller than [size].
   static QuranPageLayout compute({
     required QuranPageModel page,
     required Size size,
     required GlyphMeasurer measure,
+    double fontScale = 1,
   }) {
+    if (fontScale > 1) {
+      return _computeReflowed(
+          page: page, viewport: size, measure: measure, fontScale: fontScale);
+    }
     final lines = page.lines;
     final canvasWidth = size.width;
     final lineHeight = size.height / QuranConstants.linesPerPage;
@@ -73,18 +85,23 @@ class QuranPageLayout {
         continue;
       }
 
-      final widths = [for (final w in words) measure(w.glyph)];
+      final widths = [for (final w in words) measure(w)];
       final totalWidth = widths.fold<double>(0, (a, b) => a + b);
       final minGapTotal = words.length > 1 ? wordGapPx * (words.length - 1) : 0.0;
       final scaleX = totalWidth + minGapTotal > canvasWidth
           ? canvasWidth / (totalWidth + minGapTotal)
           : 1.0;
       final virtualWidth = canvasWidth / scaleX;
-      final xs = computeWordPositions(
-        canvasWidth: virtualWidth,
-        isCentered: line.isCentered,
-        widths: widths,
-      );
+      // The line is squeezed around the canvas's right edge, so that is where
+      // it has to start.
+      final xs = [
+        for (final x in computeWordPositions(
+          canvasWidth: virtualWidth,
+          isCentered: line.isCentered,
+          widths: widths,
+        ))
+          x + canvasWidth - virtualWidth,
+      ];
 
       for (var w = 0; w < words.length; w++) {
         final left = canvasWidth - (canvasWidth - xs[w]) * scaleX;
@@ -104,6 +121,149 @@ class QuranPageLayout {
     }
     return QuranPageLayout._(size, lineLayouts, hitRects);
   }
+
+  static QuranPageLayout _computeReflowed({
+    required QuranPageModel page,
+    required Size viewport,
+    required GlyphMeasurer measure,
+    required double fontScale,
+  }) {
+    final width = viewport.width;
+    final textSize = baseTextSize * fontScale;
+    // The Mushaf page's own line spacing, kept readable on any screen shape.
+    final lineHeight = (viewport.height / QuranConstants.linesPerPage)
+            .clamp(baseTextSize * 1.7, baseTextSize * 2.2) *
+        fontScale;
+
+    final lines = <(LineModel, List<double>)>[];
+    // The text lines between two headings flow together, so a surah's words
+    // never mix with the next one's.
+    var block = <LineModel>[];
+    void flush() {
+      if (block.isEmpty) return;
+      lines.addAll(_reflow(block, width, textSize, (w) => measure(w) * fontScale));
+      block = [];
+    }
+
+    for (final line in page.lines) {
+      if (line.lineType == LineModel.lineTypeSurahName ||
+          line.lineType == LineModel.lineTypeBasmalah) {
+        flush();
+        lines.add((line, const []));
+      } else if (line.words.isNotEmpty) {
+        block.add(line);
+      }
+    }
+    flush();
+
+    final height = math.max(viewport.height, lineHeight * lines.length);
+    final topOffset = (height - lineHeight * lines.length) / 2;
+    final lineLayouts = <LineLayout>[];
+    final hitRects = <(WordModel, Rect)>[];
+    for (final (i, (line, widths)) in lines.indexed) {
+      final lineTop = topOffset + i * lineHeight;
+      final total = widths.fold<double>(0, (a, b) => a + b);
+      // Only a single word wider than the screen is squeezed.
+      final scaleX = total > width ? width / total : 1.0;
+      final xs = [
+        for (final x in _reflowedPositions(
+            width: width / scaleX,
+            widths: widths,
+            isCentered: line.isCentered,
+            maxGap: textSize * _maxReflowGap))
+          x + width - width / scaleX,
+      ];
+      for (final (w, word) in line.words.indexed) {
+        final left = width - (width - xs[w]) * scaleX;
+        final right = width - (width - (xs[w] + widths[w])) * scaleX;
+        hitRects.add((word, Rect.fromLTRB(left, lineTop, right, lineTop + lineHeight)));
+      }
+      lineLayouts.add(LineLayout(
+        line: line,
+        lineTop: lineTop,
+        lineHeight: lineHeight,
+        baseline: lineTop + lineHeight * 0.78,
+        scaleX: scaleX,
+        wordX: xs,
+        wordWidths: widths,
+      ));
+    }
+    return QuranPageLayout._(Size(width, height), lineLayouts, hitRects);
+  }
+
+  /// The words of [block] in lines no wider than [width], with their widths.
+  static List<(LineModel, List<double>)> _reflow(
+    List<LineModel> block,
+    double width,
+    double textSize,
+    GlyphMeasurer measure,
+  ) {
+    final minGap = textSize * _minReflowGap;
+    final centered = block.every((l) => l.isCentered);
+    final lines = <(LineModel, List<double>)>[];
+    var words = <WordModel>[];
+    var widths = <double>[];
+    var used = 0.0;
+    late LineModel source;
+
+    void endLine({required bool isCentered}) {
+      lines.add((source.copyWith(words: words, isCentered: isCentered), widths));
+      words = [];
+      widths = [];
+      used = 0;
+    }
+
+    for (final line in block) {
+      final lineWords = line.words;
+      for (var i = 0; i < lineWords.length; i++) {
+        final word = lineWords[i];
+        final wordWidth = measure(word);
+        // An aya's number stays on the line of its last word.
+        final next = i + 1 < lineWords.length ? lineWords[i + 1] : null;
+        final withNumber = next != null && next.isAyahNumber && !word.isAyahNumber
+            ? wordWidth + minGap + measure(next)
+            : wordWidth;
+        final needed = withNumber <= width ? withNumber : wordWidth;
+        if (words.isNotEmpty && used + minGap + needed > width) {
+          endLine(isCentered: centered);
+        }
+        if (words.isEmpty) source = line;
+        used += (words.isEmpty ? 0 : minGap) + wordWidth;
+        words.add(word);
+        widths.add(wordWidth);
+      }
+    }
+    if (words.isNotEmpty) endLine(isCentered: block.last.isCentered);
+    return lines;
+  }
+}
+
+/// Space between the words of a reflowed line, in font sizes: at least the
+/// first, and never stretched past the second to fill the line.
+const _minReflowGap = 0.08;
+const _maxReflowGap = 0.8;
+
+/// Right-to-left positions on a reflowed line: justified, or centred when it
+/// [isCentered] or has too few words to fill the line.
+List<double> _reflowedPositions({
+  required double width,
+  required List<double> widths,
+  required bool isCentered,
+  required double maxGap,
+}) {
+  final count = widths.length;
+  final free = math.max(0.0, width - widths.fold<double>(0, (a, b) => a + b));
+  var gap = count > 1 ? free / (count - 1) : 0.0;
+  if (isCentered || gap > maxGap) gap = math.min(gap, maxGap / 4);
+  var x = width - (free - gap * math.max(0, count - 1)) / 2;
+  return [
+    for (final w in widths)
+      () {
+        final left = x - w;
+        x = left - gap;
+        return left;
+      }(),
+  ];
 }
 
 /// Layout of one line. Word positions are in the line's own (un-scaled)
