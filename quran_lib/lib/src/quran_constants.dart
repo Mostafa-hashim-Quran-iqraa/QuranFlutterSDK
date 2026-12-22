@@ -16,5 +16,5 @@ abstract final class QuranConstants {
   static const int totalPages = 604;
 
   /// Number of lines on every Mushaf page.
-  static const int linesPerPage = 16;
+  static const int linesPerPage = 15;
 }

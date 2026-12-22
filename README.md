@@ -31,7 +31,7 @@ dependencies:
     git:
       url: https://github.com/Mostafa-hashim-Quran-iqraa/QuranFlutterSDK.git
       path: quran_lib     # the package lives in this sub-folder of the repo
-      ref: v1.2.0         # a tag (recommended), a branch, or a commit
+      ref: v1.2.1         # a tag (recommended), a branch, or a commit
 ```
 
 - Pin `ref` to a tag so a project does not change when new commits land. To move a project

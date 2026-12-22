@@ -435,7 +435,7 @@ packages:
       path: "../quran_lib"
       relative: true
     source: path
-    version: "1.2.0"
+    version: "1.2.1"
   record_use:
     dependency: transitive
     description:

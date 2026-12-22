@@ -40,7 +40,7 @@ class QuranPageLayout {
     return null;
   }
 
-  /// Lays out [page] on a canvas of [size]. The 16 Mushaf lines share the
+  /// Lays out [page] on a canvas of [size]. The 15 Mushaf lines share the
   /// height evenly; a page with fewer lines is centred vertically.
   ///
   /// With a [fontScale] above 1 the Mushaf lines no longer fit: the same words
@@ -132,7 +132,7 @@ class QuranPageLayout {
     final textSize = baseTextSize * fontScale;
     // The Mushaf page's own line spacing, kept readable on any screen shape.
     final lineHeight = (viewport.height / QuranConstants.linesPerPage)
-            .clamp(baseTextSize * 1.7, baseTextSize * 2.2) *
+            .clamp(baseTextSize * 2, baseTextSize * 2.4) *
         fontScale;
 
     final lines = <(LineModel, List<double>)>[];
