@@ -11,6 +11,21 @@ import 'package:quran_lib/src/presentation/canvas/quran_page_painter.dart';
 ///     flutter test --dart-define=QURAN_DATA=<folder>
 const _root = String.fromEnvironment('QURAN_DATA');
 
+QuranPageStyle _style(String family) => QuranPageStyle(
+      fontFamily: family,
+      textSize: baseTextSize,
+      fontColor: Colors.black,
+      highlightColor: Colors.blue,
+      ayahNumberColor: Colors.red,
+      suraHeaderColor: Colors.green,
+      suraNameColor: Colors.green,
+      bookmarkHighlightColor: Colors.blue,
+      errorHighlightColor: Colors.red,
+      isBold: false,
+      highlightType: QuranConstants.highlightTypeWord,
+      horizontalPadding: 10,
+    );
+
 void main() {
   final skip = _root.isEmpty ? 'needs --dart-define=QURAN_DATA=<folder>' : false;
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -33,8 +48,12 @@ void main() {
       final widths = <String, double>{};
       double measure(WordModel word) => widths.putIfAbsent(
           word.glyph,
-          () => measureQuranWord(word,
-              TextStyle(fontFamily: family, fontSize: baseTextSize, height: 1)));
+          () {
+            final shaped = QuranShapedWord(word, _style(family));
+            final width = shaped.width;
+            shaped.dispose();
+            return width;
+          });
 
       final ids = [for (final l in page.lines) for (final w in l.words) w.id];
       words += ids.length;

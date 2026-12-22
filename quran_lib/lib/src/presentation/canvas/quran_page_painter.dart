@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/quran_models.dart';
 import '../../quran_constants.dart';
 import '../quran_pages_controller.dart';
+import 'quran_page_cache.dart';
 import 'quran_page_layout.dart';
 
 /// Stroke used to fake a bold weight for the Mushaf glyph fonts, which have
@@ -29,39 +30,53 @@ List<String> quranGlyphParts(WordModel word) {
 
 const quranPartGap = 0.14;
 
-/// Width of [word] in [style].
-double measureQuranWord(WordModel word, TextStyle style) {
-  final parts = quranGlyphParts(word);
-  var width = (parts.length - 1) * quranPartGap * style.fontSize!;
-  for (final part in parts) {
-    final painter = TextPainter(
-      text: TextSpan(text: part, style: style),
-      textDirection: TextDirection.rtl,
-    )..layout();
-    width += painter.width;
-    painter.dispose();
+/// A word laid out in its page font and colour.
+class QuranShapedWord {
+  QuranShapedWord(WordModel word, QuranPageStyle style, {bool isError = false})
+      : _gap = quranPartGap * style.textSize {
+    final color = word.isAyahNumber
+        ? style.ayahNumberColor
+        : isError
+            ? style.errorHighlightColor
+            : style.fontColor;
+    TextPainter shape(String part, TextStyle style) => TextPainter(
+          text: TextSpan(text: part, style: style),
+          textDirection: TextDirection.rtl,
+        )..layout();
+    var width = -_gap;
+    for (final part in quranGlyphParts(word)) {
+      final fill = shape(part, style.glyphStyle(color));
+      _parts.add((
+        width: fill.width,
+        ascent: fill.computeDistanceToActualBaseline(TextBaseline.alphabetic),
+        fill: fill,
+        stroke: style.isBold ? shape(part, style.glyphBoldStrokeStyle(color)) : null,
+      ));
+      width += _gap + fill.width;
+    }
+    this.width = width;
   }
-  return width;
-}
 
-void _paintQuranWord(
-  Canvas canvas,
-  WordModel word,
-  TextStyle style, {
-  required double right,
-  required double baseline,
-}) {
-  var x = right;
-  for (final part in quranGlyphParts(word)) {
-    final painter = TextPainter(
-      text: TextSpan(text: part, style: style),
-      textDirection: TextDirection.rtl,
-    )..layout();
-    x -= painter.width;
-    final ascent = painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
-    painter.paint(canvas, Offset(x, baseline - ascent));
-    painter.dispose();
-    x -= quranPartGap * style.fontSize!;
+  final double _gap;
+  final _parts = <({double width, double ascent, TextPainter fill, TextPainter? stroke})>[];
+  late final double width;
+
+  void paint(Canvas canvas, {required double right, required double baseline}) {
+    var x = right;
+    for (final part in _parts) {
+      x -= part.width;
+      final offset = Offset(x, baseline - part.ascent);
+      part.fill.paint(canvas, offset);
+      part.stroke?.paint(canvas, offset);
+      x -= _gap;
+    }
+  }
+
+  void dispose() {
+    for (final part in _parts) {
+      part.fill.dispose();
+      part.stroke?.dispose();
+    }
   }
 }
 
@@ -145,7 +160,6 @@ class QuranPageHighlight {
     this.ayaNumberToHighlight = -1,
     this.surahIdToHighlight = -1,
     this.bookmarkedAyaKeys = const {},
-    this.errorWordLocations = const {},
   });
 
   final WordModel? selectedWord;
@@ -158,7 +172,6 @@ class QuranPageHighlight {
 
   /// `surahId * 10000 + ayah` of every bookmarked aya.
   final Set<int> bookmarkedAyaKeys;
-  final Set<String> errorWordLocations;
 
   static int ayaKey(int surahId, int ayah) => surahId * 10000 + ayah;
 
@@ -170,122 +183,158 @@ class QuranPageHighlight {
       other.selectedSurah == selectedSurah &&
       other.ayaNumberToHighlight == ayaNumberToHighlight &&
       other.surahIdToHighlight == surahIdToHighlight &&
-      setEquals(other.bookmarkedAyaKeys, bookmarkedAyaKeys) &&
-      setEquals(other.errorWordLocations, errorWordLocations);
+      setEquals(other.bookmarkedAyaKeys, bookmarkedAyaKeys);
 
   @override
   int get hashCode => Object.hash(selectedWord, selectedAyah, selectedSurah,
       ayaNumberToHighlight, surahIdToHighlight,
-      bookmarkedAyaKeys.length, errorWordLocations.length);
+      bookmarkedAyaKeys.length);
 }
 
-/// Draws one Mushaf page from a precomputed [QuranPageLayout].
+/// The images of the surah header and the basmala, tinted when drawn.
+@immutable
+class QuranPageImages {
+  const QuranPageImages({this.suraHeader, this.basmala});
+
+  final ui.Image? suraHeader;
+  final ui.Image? basmala;
+
+  @override
+  bool operator ==(Object other) =>
+      other is QuranPageImages &&
+      other.suraHeader == suraHeader &&
+      other.basmala == basmala;
+
+  @override
+  int get hashCode => Object.hash(suraHeader, basmala);
+}
+
+/// Draws [line] without its highlights.
+void paintQuranLine(
+  Canvas canvas,
+  LineLayout line,
+  double width,
+  QuranPageStyle style,
+  QuranPageImages images,
+  Map<WordModel, QuranShapedWord> shaped,
+) {
+  switch (line.line.lineType) {
+    case LineModel.lineTypeSurahName:
+      _paintSurahHeader(canvas, line, width, style, images.suraHeader);
+    case LineModel.lineTypeBasmalah:
+      _paintBasmala(canvas, line, width, style, images.basmala);
+    default:
+      canvas.save();
+      _squeeze(canvas, line, width);
+      for (final (i, word) in line.line.words.indexed) {
+        shaped[word]!.paint(canvas,
+            right: line.wordX[i] + line.wordWidths[i], baseline: line.baseline);
+      }
+      canvas.restore();
+  }
+}
+
+/// Squeezes a line that is wider than the page around its right edge.
+void _squeeze(Canvas canvas, LineLayout line, double width) {
+  if (line.scaleX >= 1) return;
+  canvas
+    ..translate(width, 0)
+    ..scale(line.scaleX, 1)
+    ..translate(-width, 0);
+}
+
+void _paintSurahHeader(
+    Canvas canvas, LineLayout line, double width, QuranPageStyle style, ui.Image? image) {
+  Rect dest;
+  if (image != null) {
+    final ratio = image.width / image.height;
+    final drawW = width + style.horizontalPadding * 2;
+    final drawH = drawW / ratio;
+    final top = line.lineTop + (line.lineHeight - drawH) / 2;
+    dest = Rect.fromLTWH(-style.horizontalPadding, top, drawW, drawH);
+    _drawTinted(canvas, image, dest, style.suraHeaderColor);
+  } else {
+    dest = Rect.fromLTWH(0, line.lineTop, width, line.lineHeight);
+  }
+  final painter = TextPainter(
+    text: TextSpan(
+      text: line.line.surahLigature,
+      style: TextStyle(
+        fontFamily: surahNameFontFamily,
+        package: quranLibPackage,
+        // The frame around it is as wide as the page at every font size.
+        fontSize: baseTextSize * 1.4,
+        color: style.suraNameColor,
+      ),
+    ),
+    textDirection: TextDirection.rtl,
+  )..layout();
+  painter.paint(
+    canvas,
+    Offset(width / 2 - painter.width / 2, dest.center.dy - painter.height / 2),
+  );
+  painter.dispose();
+}
+
+void _paintBasmala(
+    Canvas canvas, LineLayout line, double width, QuranPageStyle style, ui.Image? image) {
+  if (image == null) return;
+  final ratio = image.width / image.height;
+  final drawH = line.lineHeight * 0.85;
+  final drawW = (drawH * ratio).clamp(0.0, width * 0.8);
+  final finalH = drawW / ratio;
+  final dest = Rect.fromLTWH(
+    (width - drawW) / 2,
+    line.lineTop + (line.lineHeight - finalH) / 2,
+    drawW,
+    finalH,
+  );
+  _drawTinted(canvas, image, dest, style.fontColor);
+}
+
+void _drawTinted(Canvas canvas, ui.Image image, Rect dest, Color color) {
+  canvas.drawImageRect(
+    image,
+    Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+    dest,
+    Paint()
+      ..isAntiAlias = true
+      ..filterQuality = FilterQuality.medium
+      ..colorFilter = ColorFilter.mode(color, BlendMode.srcIn),
+  );
+}
+
+/// Draws one prepared Mushaf page over its highlights.
 class QuranPagePainter extends CustomPainter {
   QuranPagePainter({
+    required this.page,
     required this.layout,
-    required this.style,
     required this.highlight,
-    required this.suraHeaderImage,
-    required this.basmalaImage,
-  });
+  }) : super(repaint: page);
 
+  final QuranPreparedPage page;
   final QuranPageLayout layout;
-  final QuranPageStyle style;
   final QuranPageHighlight highlight;
-  final ui.Image? suraHeaderImage;
-  final ui.Image? basmalaImage;
+
+  QuranPageStyle get style => page.style;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final width = size.width;
     final fill = Paint()..style = PaintingStyle.fill;
-
     for (final line in layout.lines) {
-      switch (line.line.lineType) {
-        case LineModel.lineTypeSurahName:
-          _paintSurahHeader(canvas, line, width);
-        case LineModel.lineTypeBasmalah:
-          _paintBasmala(canvas, line, width);
-        default:
-          _paintWords(canvas, line, width, fill);
-      }
+      _paintHighlights(canvas, line, size.width, fill);
     }
+    page.paint(canvas);
   }
 
-  void _paintSurahHeader(Canvas canvas, LineLayout line, double width) {
-    final image = suraHeaderImage;
-    Rect dest;
-    if (image != null) {
-      final ratio = image.width / image.height;
-      final drawW = width + style.horizontalPadding * 2;
-      final drawH = drawW / ratio;
-      final top = line.lineTop + (line.lineHeight - drawH) / 2;
-      dest = Rect.fromLTWH(-style.horizontalPadding, top, drawW, drawH);
-      _drawTinted(canvas, image, dest, style.suraHeaderColor);
-    } else {
-      dest = Rect.fromLTWH(0, line.lineTop, width, line.lineHeight);
-    }
-    final painter = TextPainter(
-      text: TextSpan(
-        text: line.line.surahLigature,
-        style: TextStyle(
-          fontFamily: surahNameFontFamily,
-          package: quranLibPackage,
-          // The frame around it is as wide as the page at every font size.
-          fontSize: baseTextSize * 1.4,
-          color: style.suraNameColor,
-        ),
-      ),
-      textDirection: TextDirection.rtl,
-    )..layout();
-    painter.paint(
-      canvas,
-      Offset(width / 2 - painter.width / 2, dest.center.dy - painter.height / 2),
-    );
-    painter.dispose();
-  }
-
-  void _paintBasmala(Canvas canvas, LineLayout line, double width) {
-    final image = basmalaImage;
-    if (image == null) return;
-    final ratio = image.width / image.height;
-    final drawH = line.lineHeight * 0.85;
-    final drawW = (drawH * ratio).clamp(0.0, width * 0.8);
-    final finalH = drawW / ratio;
-    final dest = Rect.fromLTWH(
-      (width - drawW) / 2,
-      line.lineTop + (line.lineHeight - finalH) / 2,
-      drawW,
-      finalH,
-    );
-    _drawTinted(canvas, image, dest, style.fontColor);
-  }
-
-  void _drawTinted(Canvas canvas, ui.Image image, Rect dest, Color color) {
-    canvas.drawImageRect(
-      image,
-      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-      dest,
-      Paint()
-        ..isAntiAlias = true
-        ..filterQuality = FilterQuality.medium
-        ..colorFilter = ColorFilter.mode(color, BlendMode.srcIn),
-    );
-  }
-
-  void _paintWords(Canvas canvas, LineLayout line, double width, Paint fill) {
+  void _paintHighlights(Canvas canvas, LineLayout line, double width, Paint fill) {
     final words = line.line.words;
     if (words.isEmpty) return;
     final top = line.lineTop;
     final bottom = line.lineTop + line.lineHeight;
 
     canvas.save();
-    if (line.scaleX < 1) {
-      canvas
-        ..translate(width, line.baseline)
-        ..scale(line.scaleX, 1)
-        ..translate(-width, -line.baseline);
-    }
+    _squeeze(canvas, line, width);
 
     void fillSpan(bool Function(WordModel) test, Color color) {
       double? left;
@@ -344,30 +393,12 @@ class QuranPagePainter extends CustomPainter {
       }
     }
 
-    // ── Glyphs ──────────────────────────────────────────────────────────
-    for (var i = 0; i < words.length; i++) {
-      final word = words[i];
-      final isError = highlight.errorWordLocations.isNotEmpty &&
-          highlight.errorWordLocations.contains(word.location);
-      final color = word.isAyahNumber
-          ? style.ayahNumberColor
-          : isError
-              ? style.errorHighlightColor
-              : style.fontColor;
-      void paint(TextStyle style) => _paintQuranWord(canvas, word, style,
-          right: line.wordX[i] + line.wordWidths[i], baseline: line.baseline);
-      paint(style.glyphStyle(color));
-      if (style.isBold) paint(style.glyphBoldStrokeStyle(color));
-    }
-
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(QuranPagePainter old) =>
+      !identical(old.page, page) ||
       !identical(old.layout, layout) ||
-      old.style != style ||
-      old.highlight != highlight ||
-      old.suraHeaderImage != suraHeaderImage ||
-      old.basmalaImage != basmalaImage;
+      old.highlight != highlight;
 }
