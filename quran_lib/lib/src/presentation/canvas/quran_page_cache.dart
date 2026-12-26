@@ -126,9 +126,15 @@ class QuranPreparedPage extends ChangeNotifier {
     }
   }
 
-  void paint(Canvas canvas) {
+  /// Leaves out the words of [hidden], by their locations: the lines that have
+  /// one are drawn as text, not from their picture.
+  void paint(Canvas canvas, {Set<String> hidden = const {}}) {
+    bool isWhole(Iterable<LineLayout> lines) =>
+        hidden.isEmpty ||
+        !lines.any((l) => l.line.words.any((w) => hidden.contains(w.location)));
     for (final strip in _strips) {
-      if (strip.image case final image?) {
+      final image = strip.image;
+      if (image != null && isWhole(strip.content)) {
         canvas.drawImageRect(
           image,
           Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
@@ -137,18 +143,28 @@ class QuranPreparedPage extends ChangeNotifier {
         );
       } else {
         for (final line in strip.content) {
-          _paintLine(canvas, line);
+          _paintLine(canvas, line, hidden);
         }
       }
     }
     while (needsRecording) {
       recordNext();
     }
-    _recorded.forEach(canvas.drawPicture);
+    for (final (i, picture) in _recorded.indexed) {
+      final lines = _below.skip(i * _linesPerRecording).take(_linesPerRecording);
+      if (isWhole(lines)) {
+        canvas.drawPicture(picture);
+      } else {
+        for (final line in lines) {
+          _paintLine(canvas, line, hidden);
+        }
+      }
+    }
   }
 
-  void _paintLine(Canvas canvas, LineLayout line) =>
-      paintQuranLine(canvas, line, _size!.width, style, images, _words);
+  void _paintLine(Canvas canvas, LineLayout line, [Set<String> hidden = const {}]) =>
+      paintQuranLine(canvas, line, _size!.width, style, images, _words,
+          hidden: hidden);
 
   void dropImages() {
     for (final strip in _strips) {

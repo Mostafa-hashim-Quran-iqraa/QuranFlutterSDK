@@ -84,6 +84,9 @@ QuranPageCanvasModeScreen(
   highlightType: QuranConstants.highlightTypeAya,
   bookmarkedAyas: const [(2, 255)],          // (surahId, ayah)
   errorWordLocations: const {'1:2:3'},       // word locations
+  errorBackgroundColor: const Color(0x33E53935), // behind them, for the tajweed fonts
+  hiddenWordLocations: const {'1:2:4'},      // not drawn: their places stay empty
+  focusedWordLocation: '1:2:3',              // over focusedWordColor, and scrolled to
   navigator: navigator,                      // QuranPageNavigator, to jump pages
   onWordLongPressed: (type, word, rect, ayah, ayahWords, page) { ... },
   onClickSurahName: (surah) { ... },

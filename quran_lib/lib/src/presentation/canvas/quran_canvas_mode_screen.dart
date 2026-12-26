@@ -64,6 +64,10 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
     this.bookmarkHighlightColor = QuranColors.bookmarkHighlight,
     this.errorWordLocations = const {},
     this.errorHighlightColor = QuranColors.errorHighlight,
+    this.errorBackgroundColor,
+    this.hiddenWordLocations = const {},
+    this.focusedWordLocation,
+    this.focusedWordColor = QuranColors.colorPrimaryMoreLight,
     this.onClickJuzName,
     this.onClickSurahName,
     this.onWordLongPressed,
@@ -127,6 +131,20 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
   /// Word locations (`surah:ayah:word`) drawn with [errorHighlightColor].
   final Set<String> errorWordLocations;
   final Color errorHighlightColor;
+
+  /// Drawn behind the [errorWordLocations] when it is given: the letters of
+  /// the tajweed fonts have colors of their own, and do not take another.
+  final Color? errorBackgroundColor;
+
+  /// Word locations (`surah:ayah:word`) that are not drawn, for a reader who
+  /// tests what is memorized. Their places stay empty, and still take taps.
+  final Set<String> hiddenWordLocations;
+
+  /// The location of one word drawn over [focusedWordColor], such as the word
+  /// that is being read. An enlarged page scrolls to keep it in sight, and so
+  /// does whatever the pages are inside of.
+  final String? focusedWordLocation;
+  final Color focusedWordColor;
 
   final ValueChanged<ChapterModel>? onClickJuzName;
   final ValueChanged<SurahModel>? onClickSurahName;
@@ -427,7 +445,11 @@ class _QuranPageItem extends StatelessWidget {
                     ayaNumberToHighlight: config.ayaNumberInSuraToHighlight,
                     surahIdToHighlight: config.surahIdToHighlight,
                     bookmarkedAyaKeys: bookmarkKeys,
+                    hiddenWords: config.hiddenWordLocations,
                     errorWords: config.errorWordLocations,
+                    errorBackgroundColor: config.errorBackgroundColor,
+                    focusedWord: config.focusedWordLocation,
+                    focusedWordColor: config.focusedWordColor,
                     onWordLongPressed: config.onWordLongPressed,
                     onWordClicked: config.onWordClicked,
                     onPageTap: config.onPageTap,
@@ -480,7 +502,11 @@ class QuranCanvasPage extends StatefulWidget {
     this.ayaNumberToHighlight = -1,
     this.surahIdToHighlight = -1,
     this.bookmarkedAyaKeys = const {},
+    this.hiddenWords = const {},
     this.errorWords = const {},
+    this.errorBackgroundColor,
+    this.focusedWord,
+    this.focusedWordColor,
     this.onWordLongPressed,
     this.onWordClicked,
     this.onPageTap,
@@ -493,7 +519,11 @@ class QuranCanvasPage extends StatefulWidget {
   final int ayaNumberToHighlight;
   final int surahIdToHighlight;
   final Set<int> bookmarkedAyaKeys;
+  final Set<String> hiddenWords;
   final Set<String> errorWords;
+  final Color? errorBackgroundColor;
+  final String? focusedWord;
+  final Color? focusedWordColor;
   final QuranWordLongPressCallback? onWordLongPressed;
   final void Function(WordModel word, int pageNumber)? onWordClicked;
   final VoidCallback? onPageTap;
@@ -519,6 +549,7 @@ class _QuranCanvasPageState extends State<QuranCanvasPage> {
     super.initState();
     _indexWords();
     _revealHighlight();
+    _revealFocused();
   }
 
   @override
@@ -545,6 +576,35 @@ class _QuranCanvasPageState extends State<QuranCanvasPage> {
     });
   }
 
+  /// Of the canvas itself, inside what scrolls it.
+  BuildContext? _canvas;
+
+  /// Brings the focused word into sight, with the line after it.
+  void _revealFocused() {
+    if (widget.focusedWord == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final layout = _layout;
+      if (!mounted || layout == null) return;
+      for (final (word, rect) in layout.hitRects) {
+        if (word.location != widget.focusedWord) continue;
+        final around = Rect.fromLTRB(
+          0,
+          math.max(0, rect.top - rect.height),
+          layout.size.width,
+          math.min(layout.size.height, rect.bottom + rect.height),
+        );
+        final canvas = _canvas;
+        if (canvas == null || !canvas.mounted) return;
+        canvas.findRenderObject()?.showOnScreen(
+              rect: around,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeInOut,
+            );
+        return;
+      }
+    });
+  }
+
   @override
   void didUpdateWidget(covariant QuranCanvasPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -559,6 +619,7 @@ class _QuranCanvasPageState extends State<QuranCanvasPage> {
         oldWidget.surahIdToHighlight != widget.surahIdToHighlight) {
       _revealHighlight();
     }
+    if (oldWidget.focusedWord != widget.focusedWord) _revealFocused();
   }
 
   void _indexWords() {
@@ -627,21 +688,31 @@ class _QuranCanvasPageState extends State<QuranCanvasPage> {
         behavior: HitTestBehavior.opaque,
         onTapUp: _onTapUp,
         onLongPressStart: _onLongPress,
-        child: CustomPaint(
-          size: layout.size,
-          painter: QuranPagePainter(
-            page: page,
-            layout: layout,
-            highlight: QuranPageHighlight(
-              selectedWord: _selectedWord,
-              selectedAyah: _selectedAyah,
-              selectedSurah: _selectedSurah,
-              ayaNumberToHighlight: widget.ayaNumberToHighlight,
-              surahIdToHighlight: widget.surahIdToHighlight,
-              bookmarkedAyaKeys: widget.bookmarkedAyaKeys,
+        child: Builder(builder: (context) {
+          _canvas = context;
+          return CustomPaint(
+            size: layout.size,
+            painter: QuranPagePainter(
+              page: page,
+              layout: layout,
+              highlight: QuranPageHighlight(
+                selectedWord: _selectedWord,
+                selectedAyah: _selectedAyah,
+                selectedSurah: _selectedSurah,
+                ayaNumberToHighlight: widget.ayaNumberToHighlight,
+                surahIdToHighlight: widget.surahIdToHighlight,
+                bookmarkedAyaKeys: widget.bookmarkedAyaKeys,
+                focusedWord: widget.focusedWord,
+                focusedWordColor: widget.focusedWordColor,
+                hiddenWords: widget.hiddenWords,
+                errorWords: widget.errorBackgroundColor == null
+                    ? const {}
+                    : widget.errorWords,
+                errorBackgroundColor: widget.errorBackgroundColor,
+              ),
             ),
-          ),
-        ),
+          );
+        }),
       );
       if (widget.style.textSize <= baseTextSize) return canvas;
       return SingleChildScrollView(controller: _scroll, child: canvas);

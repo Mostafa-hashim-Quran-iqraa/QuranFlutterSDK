@@ -160,6 +160,11 @@ class QuranPageHighlight {
     this.ayaNumberToHighlight = -1,
     this.surahIdToHighlight = -1,
     this.bookmarkedAyaKeys = const {},
+    this.focusedWord,
+    this.focusedWordColor,
+    this.hiddenWords = const {},
+    this.errorWords = const {},
+    this.errorBackgroundColor,
   });
 
   final WordModel? selectedWord;
@@ -173,6 +178,17 @@ class QuranPageHighlight {
   /// `surahId * 10000 + ayah` of every bookmarked aya.
   final Set<int> bookmarkedAyaKeys;
 
+  /// The location of the word over [focusedWordColor].
+  final String? focusedWord;
+  final Color? focusedWordColor;
+
+  /// Locations of the words that are not drawn. Their places stay empty.
+  final Set<String> hiddenWords;
+
+  /// Locations of the words over [errorBackgroundColor].
+  final Set<String> errorWords;
+  final Color? errorBackgroundColor;
+
   static int ayaKey(int surahId, int ayah) => surahId * 10000 + ayah;
 
   @override
@@ -183,12 +199,18 @@ class QuranPageHighlight {
       other.selectedSurah == selectedSurah &&
       other.ayaNumberToHighlight == ayaNumberToHighlight &&
       other.surahIdToHighlight == surahIdToHighlight &&
+      other.focusedWord == focusedWord &&
+      other.focusedWordColor == focusedWordColor &&
+      setEquals(other.hiddenWords, hiddenWords) &&
+      setEquals(other.errorWords, errorWords) &&
+      other.errorBackgroundColor == errorBackgroundColor &&
       setEquals(other.bookmarkedAyaKeys, bookmarkedAyaKeys);
 
   @override
   int get hashCode => Object.hash(selectedWord, selectedAyah, selectedSurah,
       ayaNumberToHighlight, surahIdToHighlight,
-      bookmarkedAyaKeys.length);
+      bookmarkedAyaKeys.length, focusedWord, focusedWordColor, hiddenWords.length,
+      errorWords.length, errorBackgroundColor);
 }
 
 /// The images of the surah header and the basmala, tinted when drawn.
@@ -209,15 +231,16 @@ class QuranPageImages {
   int get hashCode => Object.hash(suraHeader, basmala);
 }
 
-/// Draws [line] without its highlights.
+/// Draws [line] without its highlights and the words of [hidden].
 void paintQuranLine(
   Canvas canvas,
   LineLayout line,
   double width,
   QuranPageStyle style,
   QuranPageImages images,
-  Map<WordModel, QuranShapedWord> shaped,
-) {
+  Map<WordModel, QuranShapedWord> shaped, {
+  Set<String> hidden = const {},
+}) {
   switch (line.line.lineType) {
     case LineModel.lineTypeSurahName:
       _paintSurahHeader(canvas, line, width, style, images.suraHeader);
@@ -227,6 +250,7 @@ void paintQuranLine(
       canvas.save();
       _squeeze(canvas, line, width);
       for (final (i, word) in line.line.words.indexed) {
+        if (hidden.contains(word.location)) continue;
         shaped[word]!.paint(canvas,
             right: line.wordX[i] + line.wordWidths[i], baseline: line.baseline);
       }
@@ -324,7 +348,7 @@ class QuranPagePainter extends CustomPainter {
     for (final line in layout.lines) {
       _paintHighlights(canvas, line, size.width, fill);
     }
-    page.paint(canvas);
+    page.paint(canvas, hidden: highlight.hiddenWords);
   }
 
   void _paintHighlights(Canvas canvas, LineLayout line, double width, Paint fill) {
@@ -365,6 +389,16 @@ class QuranPagePainter extends CustomPainter {
       }
     }
 
+    // ── Words with a mistake ────────────────────────────────────────────
+    if (highlight.errorBackgroundColor case final color?) {
+      for (final word in words) {
+        if (highlight.errorWords.contains(word.location) &&
+            !highlight.hiddenWords.contains(word.location)) {
+          fillSpan((w) => w == word, color);
+        }
+      }
+    }
+
     // ── Selection / external highlight ──────────────────────────────────
     if (highlight.ayaNumberToHighlight != -1 && highlight.surahIdToHighlight != -1) {
       fillSpan(
@@ -391,6 +425,12 @@ class QuranPagePainter extends CustomPainter {
           );
         }
       }
+    }
+
+    // ── The focused word, over the others ───────────────────────────────
+    if ((highlight.focusedWord, highlight.focusedWordColor)
+        case (final focused?, final color?)) {
+      fillSpan((w) => w.location == focused, color);
     }
 
     canvas.restore();
