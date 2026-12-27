@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -14,11 +15,22 @@ typedef DownloadProgress = void Function(int percent);
 /// Downloads, unzips and cleans up the Quran assets that are fetched at
 /// runtime (DB, JSON, fonts).
 class QuranDownloadManager {
-  QuranDownloadManager(this.storage, {http.Client? client})
-      : _client = client ?? http.Client();
+  QuranDownloadManager(
+    this.storage, {
+    http.Client? client,
+    this.retryDelays = const [
+      Duration(seconds: 1),
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+    ],
+  }) : _client = client ?? http.Client();
 
   final QuranStorage storage;
   final http.Client _client;
+
+  /// Waited before each new try of a cut download. They start over once a try
+  /// brings something.
+  final List<Duration> retryDelays;
 
   static const _base =
       'https://quran-iqraa-bucket.s3.us-east-2.amazonaws.com/app/quran/assets';
@@ -78,33 +90,98 @@ class QuranDownloadManager {
     void Function()? onExtracting,
   ) async {
     await storage.cacheDir.create(recursive: true);
-    final stamp = DateTime.now().microsecondsSinceEpoch;
-    final zipFile = File(p.join(storage.cacheDir.path, 'quran_dl_$stamp.zip'));
+    // The same name each time, so that a cut download is found again.
+    final zipFile = File(p.join(storage.cacheDir.path, p.basename(url)));
+    final etagFile = File('${zipFile.path}.etag');
+    await _downloadFile(url, zipFile, etagFile, onProgress);
     try {
-      await _downloadFile(url, zipFile, onProgress);
       onExtracting?.call();
       await _extractZipInIsolate(zipFile.path, destDir.path);
     } finally {
       // Always delete the zip to free space.
+      if (await etagFile.exists()) await etagFile.delete();
       if (await zipFile.exists()) await zipFile.delete();
     }
   }
 
-  Future<void> _downloadFile(String url, File dest, DownloadProgress? onProgress) async {
-    final response = await _client
-        .send(http.Request('GET', Uri.parse(url)))
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode != 200) {
-      throw HttpException('HTTP ${response.statusCode}', uri: Uri.parse(url));
+  /// The phone may cut the connection when its screen goes off: the download
+  /// then goes on from where it stopped, now or the next time it is asked for.
+  Future<void> _downloadFile(
+    String url,
+    File dest,
+    File etagFile,
+    DownloadProgress? onProgress,
+  ) async {
+    var tries = 0;
+    while (true) {
+      final had = await _lengthOf(dest);
+      try {
+        return await _downloadRest(url, dest, etagFile, onProgress);
+      } on _Refused {
+        rethrow;
+      } on Object {
+        if (await _lengthOf(dest) > had) tries = 0;
+        if (tries >= retryDelays.length) rethrow;
+        await Future<void>.delayed(retryDelays[tries++]);
+      }
     }
-    final total = response.contentLength ?? -1;
-    final sink = dest.openWrite();
-    var downloaded = 0;
+  }
+
+  Future<int> _lengthOf(File file) async =>
+      await file.exists() ? await file.length() : 0;
+
+  /// Asks for what is missing of [dest]. The server sends the whole file
+  /// instead when its file is no longer the one of [etagFile].
+  Future<void> _downloadRest(
+    String url,
+    File dest,
+    File etagFile,
+    DownloadProgress? onProgress,
+  ) async {
+    final uri = Uri.parse(url);
+    final etag = await etagFile.exists() ? await etagFile.readAsString() : '';
+    final have = etag.isEmpty ? 0 : await _lengthOf(dest);
+    final request = http.Request('GET', uri);
+    if (have > 0) {
+      request.headers['Range'] = 'bytes=$have-';
+      request.headers['If-Range'] = etag;
+    }
+    final response =
+        await _client.send(request).timeout(const Duration(seconds: 30));
+    final status = response.statusCode;
+    if (status == 416) {
+      // Nothing is missing, or what is here is not of this file.
+      await _drop(response);
+      final whole = response.headers['content-range'] == 'bytes */$have';
+      if (whole) return;
+      await etagFile.delete();
+      throw HttpException('HTTP $status', uri: uri);
+    }
+    if (status != 200 && status != 206) {
+      await _drop(response);
+      if (status >= 500 || status == 408 || status == 429) {
+        throw HttpException('HTTP $status', uri: uri);
+      }
+      throw _Refused('HTTP $status', uri: uri);
+    }
+    var downloaded = status == 206 ? have : 0;
+    final length = response.contentLength;
+    final total = length == null ? -1 : downloaded + length;
+    if (downloaded == 0) {
+      // Without the old name first: the new bytes must never be taken for it.
+      if (await etagFile.exists()) await etagFile.delete();
+      await dest.writeAsBytes(const []);
+      // A weak one cannot vouch for the bytes.
+      if (response.headers['etag'] case final tag? when !tag.startsWith('W/')) {
+        await etagFile.writeAsString(tag, encoding: utf8, flush: true);
+      }
+    }
+    final file = await dest.open(mode: FileMode.append);
     var lastPct = -1;
     try {
       await for (final chunk
-          in response.stream.timeout(const Duration(seconds: 60))) {
-        sink.add(chunk);
+          in response.stream.timeout(const Duration(seconds: 20))) {
+        await file.writeFrom(chunk);
         downloaded += chunk.length;
         if (total > 0) {
           final pct = (downloaded * 100 ~/ total).clamp(0, 99);
@@ -115,13 +192,22 @@ class QuranDownloadManager {
         }
       }
     } finally {
-      await sink.close();
+      await file.close();
     }
     if (total > 0 && downloaded != total) {
       throw HttpException('Incomplete download ($downloaded of $total bytes)',
-          uri: Uri.parse(url));
+          uri: uri);
     }
   }
+
+  /// Lets go of the connection without reading its answer.
+  Future<void> _drop(http.StreamedResponse response) =>
+      response.stream.listen(null).cancel();
+}
+
+/// An answer that asking again does not change.
+class _Refused extends HttpException {
+  const _Refused(super.message, {super.uri});
 }
 
 Future<void> _extractZipInIsolate(String zipPath, String destDir) =>
@@ -141,6 +227,7 @@ void extractZipSafely(String zipPath, String destDir) {
   final input = InputFileStream(zipPath);
   try {
     final archive = ZipDecoder().decodeStream(input);
+    if (archive.isEmpty) throw FileSystemException('Not a zip', zipPath);
     final stagingRoot = p.normalize(p.absolute(staging.path));
     for (final entry in archive) {
       final outPath = p.normalize(p.join(stagingRoot, entry.name));

@@ -54,9 +54,17 @@ class QuranDataGuard extends StatefulWidget {
 class _QuranDataGuardState extends State<QuranDataGuard> {
   final _controller = QuranSetupController();
 
+  /// A download cut while the phone was locked goes on when it is opened.
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () {
+      if (_controller.state is QuranSetupError) {
+        _controller.retry(widget.versionNumber, needsFonts: widget.needsFonts);
+      }
+    });
     _controller.checkAndSetup(widget.versionNumber, needsFonts: widget.needsFonts);
   }
 
@@ -71,6 +79,7 @@ class _QuranDataGuardState extends State<QuranDataGuard> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _controller.dispose();
     super.dispose();
   }
