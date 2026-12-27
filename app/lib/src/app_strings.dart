@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:quran_lib/quran_lib.dart';
 
 /// App strings (Arabic + English), following the app locale.
 class AppStrings {
@@ -31,9 +32,22 @@ class AppStrings {
   String get regular => _t('Regular', 'عادي');
   String get pageNumber => _t('Page Number', 'رقم الصفحة');
   String get ayaNumberColor => _t('Aya Number Color', 'لون أرقام الآيات');
-  String get quranPagesVersion => _t('Quran Print version', 'نسخة طبعة المصحف');
-  String get kingFahd1441 => 'King Fahd 1441';
-  String get kingFahd1441Colored => _t('King Fahd 1441 colored', 'الملك فهد 1441 ملون');
+  String get quranPagesVersion => _t('Mushaf', 'نوع المصحف');
+  String mushaf(int version) => switch (version) {
+        QuranConstants.versionKingFahd1441Colored =>
+          _t("Hafs 'an 'Asim, colour-coded tajweed", 'مصحف التجويد الملون لحفص عن عاصم'),
+        QuranConstants.versionWarsh => _t("Warsh 'an Nafi'", 'ورش عن نافع'),
+        QuranConstants.versionQalun => _t("Qalun 'an Nafi'", 'قالون عن نافع'),
+        QuranConstants.versionShubah => _t("Shu'bah 'an 'Asim", 'شعبة عن عاصم'),
+        QuranConstants.versionDuri => _t("Al-Duri 'an Abi 'Amr", 'الدوري عن أبي عمرو'),
+        QuranConstants.versionSusi => _t("Al-Susi 'an Abi 'Amr", 'السوسي عن أبي عمرو'),
+        _ => _t("Hafs 'an 'Asim", 'حفص عن عاصم'),
+      };
+  String get suraFrame => _t('Sura frame', 'برواز السورة');
+  String get noFrame => _t('No frame', 'من غير برواز');
+  String get pageBorder => _t('Page border', 'برواز الصفحة');
+  String get pageBorderColor => _t('Page border color', 'لون برواز الصفحة');
+  String get ownColors => _t('Own', 'أصلي');
   String get bookmarkHighlightColor =>
       _t('Bookmark Highlight Color', 'لون تحديد مرجعيات الآيات');
   String get errorHighlightColor =>

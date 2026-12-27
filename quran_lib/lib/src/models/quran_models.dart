@@ -101,6 +101,15 @@ class ChapterModel {
         nameAr: readString(json['name_ar']),
         nameEn: readString(json['name_en']),
       );
+
+  ChapterModel copyWith({int? pageNumber}) => ChapterModel(
+        id: id,
+        pageNumber: pageNumber ?? this.pageNumber,
+        firstAyaId: firstAyaId,
+        name: name,
+        nameAr: nameAr,
+        nameEn: nameEn,
+      );
 }
 
 /// Surah names that `quran.json` spells without their hamza or madda.
@@ -120,6 +129,9 @@ const _surahNameFixes = {
   'الاخلاص': 'الإخلاص',
 };
 
+/// [name] as it is written in the Mushaf, with its hamza or madda.
+String? fixSurahName(String? name) => _surahNameFixes[name] ?? name;
+
 /// A surah as it appears in `quran.json`.
 class SurahModel {
   const SurahModel({
@@ -129,6 +141,7 @@ class SurahModel {
     this.nameAr,
     this.nameEn,
     this.ligature = '',
+    this.basmala,
     this.pageNumber,
     this.ayaNumbers,
     this.ayas = const [],
@@ -146,8 +159,13 @@ class SurahModel {
   final String? nameAr;
   final String? nameEn;
 
-  /// Ligature name rendered with the surah-name font (e.g. `surah002`).
+  /// Ligature name rendered with the surah-name font (e.g. `surah002`). For a
+  /// riwaya other than Hafs, the name as text in the riwaya's font.
   final String ligature;
+
+  /// The basmala of a riwaya other than Hafs, as text in the riwaya's font.
+  /// Null for Hafs, whose basmala is a picture, and for surah 9.
+  final String? basmala;
 
   /// Page where the surah starts.
   final int? pageNumber;
@@ -165,7 +183,7 @@ class SurahModel {
       id: readInt(json['id']),
       chapterId: readInt(json['chapter_id']),
       name: readString(json['name']),
-      nameAr: _surahNameFixes[nameAr] ?? nameAr,
+      nameAr: fixSurahName(nameAr),
       nameEn: readString(json['name_en']),
       ligature: readString(json['ligature']) ?? '',
       pageNumber: readInt(json['page_number'] ?? json['page']),
@@ -324,6 +342,7 @@ class LineModel {
     required this.chapterName,
     required this.lineType,
     required this.words,
+    this.basmala,
   });
 
   static const lineTypeSurahName = 'surah_name';
@@ -339,6 +358,10 @@ class LineModel {
   final String? lineType;
   final List<WordModel> words;
 
+  /// On a basmala line of a riwaya other than Hafs: its text in the page font.
+  /// Null when the basmala is the picture.
+  final String? basmala;
+
   LineModel copyWith({List<WordModel>? words, bool? isCentered}) => LineModel(
         lineNumber: lineNumber,
         isCentered: isCentered ?? this.isCentered,
@@ -349,6 +372,7 @@ class LineModel {
         chapterName: chapterName,
         lineType: lineType,
         words: words ?? this.words,
+        basmala: basmala,
       );
 }
 

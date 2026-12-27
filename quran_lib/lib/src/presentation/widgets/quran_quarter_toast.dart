@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/quran_models.dart';
+import '../../quran_constants.dart';
 import '../../quran_lib_config.dart';
 import '../quran_lib_strings.dart';
 
@@ -17,6 +18,7 @@ class QuranQuarterToast extends StatefulWidget {
     required this.background,
     required this.foreground,
     required this.child,
+    this.version = QuranConstants.versionKingFahd1441,
     this.load,
   });
 
@@ -28,7 +30,10 @@ class QuranQuarterToast extends StatefulWidget {
   final Color foreground;
   final Widget child;
 
-  /// [QuranSearchUseCase.getQuarters] when null.
+  /// Whose quarters are named: each riwaya has its own.
+  final int version;
+
+  /// [QuranSearchUseCase.getQuarters] of [version] when null.
   final Future<List<QuarterIndexItem>> Function()? load;
 
   @override
@@ -61,6 +66,7 @@ class _QuranQuarterToastState extends State<QuranQuarterToast> {
       oldWidget.page.removeListener(_onPage);
       widget.page.addListener(_onPage);
     }
+    if (oldWidget.version != widget.version) _quarters = null;
     if (!widget.enabled) {
       _timer?.cancel();
       _visible = false;
@@ -88,12 +94,17 @@ class _QuranQuarterToastState extends State<QuranQuarterToast> {
   Future<void> _show() async {
     final page = widget.page.value;
     try {
-      _quarters ??= await (widget.load ?? QuranLib.search.getQuarters)();
+      final version = widget.version;
+      final quarters = await (widget.load?.call() ??
+          QuranLib.search.getQuarters(version: version));
+      if (widget.version == version) _quarters ??= quarters;
     } on Object catch (e) {
       debugPrint('quran_lib: the quarters were not loaded: $e');
       return;
     }
-    if (!mounted || !widget.enabled || widget.page.value != page) return;
+    if (!mounted || !widget.enabled || widget.page.value != page || _quarters == null) {
+      return;
+    }
     final here = [
       for (final quarter in _quarters!)
         if (quarter.page == page) quarter,

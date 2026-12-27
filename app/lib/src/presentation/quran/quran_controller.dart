@@ -10,12 +10,16 @@ import 'quran_reader_config.dart';
 /// State of the Quran screen (the Android app's `QuranViewModel`).
 class QuranController extends ChangeNotifier {
   QuranController(QuranReaderConfig config)
-      : pageToOpen = config.pageToOpen,
+      : version = config.quranPagesVersion,
+        pageToOpen = config.pageToOpen,
         ayaNumberInSuraToHighlight = config.ayaNumberInSuraToHighlight,
         surahIdToHighlight = config.surahIdToHighlight;
 
   final QuranSearchUseCase _search = QuranLib.search;
   bool _disposed = false;
+
+  /// The Mushaf on the screen: what the reader marks is kept for each riwaya.
+  final int version;
 
   int pageToOpen;
   int ayaNumberInSuraToHighlight;
@@ -46,7 +50,7 @@ class QuranController extends ChangeNotifier {
   List<BookmarkModel> bookmarks = const [];
 
   Future<void> loadBookmarks() async {
-    bookmarks = await BookmarkManager.getBookmarks();
+    bookmarks = await BookmarkManager.getBookmarks(version);
     _notify();
   }
 
@@ -54,12 +58,12 @@ class QuranController extends ChangeNotifier {
       bookmarks.any((b) => b.surahId == surahId && b.ayah == ayah);
 
   Future<void> addBookmark(BookmarkModel bookmark) async {
-    await BookmarkManager.saveBookmark(bookmark);
+    await BookmarkManager.saveBookmark(version, bookmark);
     await loadBookmarks();
   }
 
   Future<void> removeBookmark(int surahId, int ayah) async {
-    await BookmarkManager.removeBookmark(surahId, ayah);
+    await BookmarkManager.removeBookmark(version, surahId, ayah);
     await loadBookmarks();
   }
 
@@ -67,13 +71,68 @@ class QuranController extends ChangeNotifier {
   List<WordErrorModel> errorWords = const [];
 
   Future<void> loadErrorWords() async {
-    errorWords = await WordErrorManager.getErrorWords();
+    errorWords = await WordErrorManager.getErrorWords(version);
     _notify();
   }
 
   Future<void> addErrorWord(WordErrorModel word) async {
-    await WordErrorManager.saveErrorWord(word);
+    await WordErrorManager.saveErrorWord(version, word);
     await loadErrorWords();
+  }
+
+  // ── Daily portion (ward) ────────────────────────────────────────────────
+  WardModel? ward;
+
+  Future<void> loadWard() async {
+    ward = await WardManager.getWard(version);
+    _notify();
+  }
+
+  Future<void> startWard(int surahId, int ayah) =>
+      _updateWard(ward?.startingAt(surahId, ayah) ?? WardModel.of(surahId, ayah));
+
+  /// False when the aya is before the ward's start.
+  Future<bool> endWard(int surahId, int ayah) async {
+    final ended = (ward ?? WardModel.of(surahId, ayah)).endingAt(surahId, ayah);
+    if (ended == null) return false;
+    await _updateWard(ended);
+    return true;
+  }
+
+  Future<void> clearWard() => _updateWard(null);
+
+  Future<void> _updateWard(WardModel? newWard) async {
+    ward = newWard;
+    _notify();
+    await WardManager.saveWard(version, newWard);
+  }
+
+  // ── Hidden and focused words, for as long as the screen lives ───────────
+  Set<String> hiddenWords = const {};
+  String? focusedWord;
+
+  void hideWords(Iterable<String> locations) {
+    hiddenWords = {...hiddenWords, ...locations};
+    _notify();
+  }
+
+  /// False when [location] was not hidden.
+  bool showWord(String location) {
+    if (!hiddenWords.contains(location)) return false;
+    hiddenWords = {...hiddenWords}..remove(location);
+    _notify();
+    return true;
+  }
+
+  void showAllWords() {
+    hiddenWords = const {};
+    _notify();
+  }
+
+  /// Focuses [location], or stops focusing it when it is the focused one.
+  void toggleFocus(String? location) {
+    focusedWord = location == focusedWord ? null : location;
+    _notify();
   }
 
   // ── Search ──────────────────────────────────────────────────────────────
@@ -122,7 +181,7 @@ class QuranController extends ChangeNotifier {
     _notify();
     List<AyaModel> results;
     try {
-      results = await _search.searchAyas(query);
+      results = await _search.searchAyas(query, version: version);
     } on Object {
       results = const [];
     }
@@ -160,8 +219,8 @@ class QuranController extends ChangeNotifier {
   Future<void> loadIndex() async {
     if (juzIndex.isNotEmpty) return;
     try {
-      quarters = await _search.getQuarters();
-      juzIndex = await _search.getJuzIndex();
+      quarters = await _search.getQuarters(version: version);
+      juzIndex = await _search.getJuzIndex(version: version);
     } on Object {
       juzIndex = const [];
     }

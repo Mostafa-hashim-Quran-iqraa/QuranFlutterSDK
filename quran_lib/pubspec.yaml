@@ -3,7 +3,7 @@ description: >-
   Flutter SDK for rendering the Holy Quran (Mushaf) — canvas page rendering,
   word-level interaction, bookmarks, search, juz/surah index and runtime asset
   downloading.
-version: 1.3.0
+version: 1.4.0
 publish_to: none
 
 environment:
@@ -28,7 +28,23 @@ dev_dependencies:
 flutter:
   assets:
     - assets/images/
+    - assets/frames/
   fonts:
     - family: SurahNameV4
       fonts:
         - asset: assets/fonts/surah_name_v4.ttf
+    - family: QuranRiwayaWarsh
+      fonts:
+        - asset: assets/fonts/riwayat/kfgqpc_warsh.ttf
+    - family: QuranRiwayaQalun
+      fonts:
+        - asset: assets/fonts/riwayat/kfgqpc_qalun.ttf
+    - family: QuranRiwayaShubah
+      fonts:
+        - asset: assets/fonts/riwayat/kfgqpc_shubah.ttf
+    - family: QuranRiwayaDuri
+      fonts:
+        - asset: assets/fonts/riwayat/kfgqpc_duri.ttf
+    - family: QuranRiwayaSusi
+      fonts:
+        - asset: assets/fonts/riwayat/kfgqpc_susi.ttf

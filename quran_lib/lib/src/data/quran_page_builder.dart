@@ -81,6 +81,9 @@ List<QuranPageModel> buildQuranPages({
         chapterName: lineChapter.nameAr ?? '',
         lineType: line.lineType,
         words: wordList,
+        basmala: line.lineType == LineModel.lineTypeBasmalah
+            ? surahById[line.surahNumber]?.basmala
+            : null,
       ));
     }
 

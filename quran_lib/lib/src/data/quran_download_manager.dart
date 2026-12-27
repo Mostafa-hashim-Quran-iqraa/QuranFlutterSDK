@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../quran_constants.dart';
+import 'quran_database.dart';
+import 'quran_riwaya.dart';
 import 'quran_storage.dart';
 
 typedef DownloadProgress = void Function(int percent);
@@ -43,9 +45,39 @@ class QuranDownloadManager {
   /// same files share one download instead of writing the same files twice.
   static final Map<String, Future<void>> _running = {};
 
-  Future<void> setupDb({DownloadProgress? onProgress, void Function()? onExtracting}) =>
-      _dedupe(quranDbUrl, () => _downloadAndUnzip(
-            quranDbUrl, storage.databaseDir, onProgress, onExtracting));
+  /// Downloads the database of [QuranStorage.dbVersion]. When that fails, an
+  /// older database that has [version] is kept, as with no network, and the
+  /// new one is asked for again the next time.
+  Future<void> setupDb({
+    DownloadProgress? onProgress,
+    void Function()? onExtracting,
+    int version = QuranConstants.versionKingFahd1441,
+  }) =>
+      _dedupe(quranDbUrl, () async {
+        // Extracted apart, so a cut download never spoils a database that works.
+        final temp = Directory(p.join(storage.cacheDir.path, 'quran_db_new'));
+        try {
+          await _downloadAndUnzip(quranDbUrl, temp, onProgress, onExtracting);
+          final downloaded = File(p.join(temp.path, QuranStorage.dbFileName));
+          if (!await downloaded.exists()) {
+            throw const FileSystemException('No quran.db in the download');
+          }
+          final riwaya = Riwaya.of(version);
+          if (riwaya != null &&
+              !await _hasTableInIsolate(downloaded.path, 'glyphs_${riwaya.key}')) {
+            throw QuranVersionNotAvailableException(version);
+          }
+          await storage.databaseDir.create(recursive: true);
+          await downloaded.rename(storage.dbFile.path);
+          await storage.dbVersionMarker.writeAsString('${QuranStorage.dbVersion}', flush: true);
+        } on Object catch (e) {
+          final recoverable = e is IOException || e is TimeoutException;
+          // An old database is better than none.
+          if (!recoverable || !storage.isDbUsable(version)) rethrow;
+        } finally {
+          if (await temp.exists()) await temp.delete(recursive: true);
+        }
+      });
 
   Future<void> setupJson({DownloadProgress? onProgress, void Function()? onExtracting}) =>
       _dedupe(quranJsonUrl, () => _downloadAndUnzip(
@@ -141,7 +173,9 @@ class QuranDownloadManager {
     final uri = Uri.parse(url);
     final etag = await etagFile.exists() ? await etagFile.readAsString() : '';
     final have = etag.isEmpty ? 0 : await _lengthOf(dest);
-    final request = http.Request('GET', uri);
+    final request = http.Request('GET', uri)
+      // Bytes as they are on the server, so that a range counts them.
+      ..headers['Accept-Encoding'] = 'identity';
     if (have > 0) {
       request.headers['Range'] = 'bytes=$have-';
       request.headers['If-Range'] = etag;
@@ -205,10 +239,22 @@ class QuranDownloadManager {
       response.stream.listen(null).cancel();
 }
 
+/// The downloaded database does not have the Mushaf of [version].
+class QuranVersionNotAvailableException extends FileSystemException {
+  const QuranVersionNotAvailableException(this.version)
+      : super('This Mushaf is not in the downloaded database');
+
+  final int version;
+}
+
 /// An answer that asking again does not change.
 class _Refused extends HttpException {
   const _Refused(super.message, {super.uri});
 }
+
+// Top-level, so that the closures only capture their plain arguments.
+Future<bool> _hasTableInIsolate(String dbPath, String table) =>
+    Isolate.run(() => QuranDatabase.hasTable(dbPath, table));
 
 Future<void> _extractZipInIsolate(String zipPath, String destDir) =>
     Isolate.run(() => extractZipSafely(zipPath, destDir));

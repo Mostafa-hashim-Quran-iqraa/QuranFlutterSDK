@@ -53,8 +53,9 @@ class _BookmarksBodyState extends State<_BookmarksBody> {
     List<JuzIndexItem> juz;
     List<SurahListItem> surahs;
     try {
-      juz = await QuranLib.search.getJuzIndex();
-      surahs = await QuranLib.search.getSurahList();
+      final version = widget.config.quranPagesVersion;
+      juz = await QuranLib.search.getJuzIndex(version: version);
+      surahs = await QuranLib.search.getSurahList(version: version);
     } on Object {
       juz = const [];
       surahs = const [];
@@ -67,7 +68,7 @@ class _BookmarksBodyState extends State<_BookmarksBody> {
   }
 
   Future<void> _loadBookmarks() async {
-    final list = await BookmarkManager.getBookmarks();
+    final list = await BookmarkManager.getBookmarks(widget.config.quranPagesVersion);
     if (mounted) setState(() => _bookmarks = list);
   }
 
@@ -133,7 +134,8 @@ class _BookmarksBodyState extends State<_BookmarksBody> {
                           bookmark: bm,
                           onTap: () => _open(bm.page, aya: bm.ayah, surahId: bm.surahId),
                           onDelete: () async {
-                            await BookmarkManager.removeBookmark(bm.surahId, bm.ayah);
+                            await BookmarkManager.removeBookmark(
+                                widget.config.quranPagesVersion, bm.surahId, bm.ayah);
                             _loadBookmarks();
                           },
                         );

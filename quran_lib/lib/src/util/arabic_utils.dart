@@ -36,8 +36,12 @@ String stripTashkeel(String input) {
 
 /// Normalises a search query: the Mushaf "copy" action appends a citation
 /// line (`...\nسورة الفاتحة - آية 6`), so everything from the first newline
-/// is dropped, then tashkeel is stripped.
+/// is dropped, then tashkeel is stripped, and the aya's number the copied text
+/// may end with.
 String normalizeSearchQuery(String query) {
   final firstLine = query.split('\n').first;
-  return stripTashkeel(firstLine.trim());
+  return stripTashkeel(firstLine.trim()).replaceFirst(_trailingNumber, '');
 }
+
+/// Digits (Western, Arabic-Indic and Persian) and spaces at the end.
+final _trailingNumber = RegExp(r'[\s0-9\u0660-\u0669\u06F0-\u06F9]+$');

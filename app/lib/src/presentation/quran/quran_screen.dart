@@ -42,6 +42,9 @@ class _Selection {
   final Rect rect;
 }
 
+/// The colour of the daily portion.
+const _wardColor = Color(0x4443A047);
+
 class _QuranScreenState extends State<QuranScreen> {
   late final QuranController _controller = QuranController(widget.config);
   final _stackKey = GlobalKey();
@@ -55,6 +58,7 @@ class _QuranScreenState extends State<QuranScreen> {
     super.initState();
     _controller.loadBookmarks();
     _controller.loadErrorWords();
+    _controller.loadWard();
   }
 
   @override
@@ -101,13 +105,15 @@ class _QuranScreenState extends State<QuranScreen> {
       _toast('تم حذف المرجعية');
     } else {
       final text = s.ayahWords.map((w) => w.wordText).join(' ');
-      await _controller.addBookmark(BookmarkModel(
-        surahId: surahId,
-        ayah: ayah,
-        page: s.page,
-        surahName: s.word.surahName,
-        ayaText: text.trim().isEmpty ? s.word.wordText : text,
-      ));
+      await _controller.addBookmark(
+        BookmarkModel(
+          surahId: surahId,
+          ayah: ayah,
+          page: s.page,
+          surahName: s.word.surahName,
+          ayaText: text.trim().isEmpty ? s.word.wordText : text,
+        ),
+      );
       _toast('تمت إضافة المرجعية');
     }
   }
@@ -116,33 +122,88 @@ class _QuranScreenState extends State<QuranScreen> {
     final location = s.word.location;
     _closeMenu();
     if (location == null) return;
-    await _controller.addErrorWord(WordErrorModel(
-      location: location,
-      wordText: s.word.wordText,
-      surahId: s.word.surahId,
-      surahName: s.word.surahName,
-      ayah: s.word.ayah,
-      page: s.page,
-    ));
+    await _controller.addErrorWord(
+      WordErrorModel(
+        location: location,
+        wordText: s.word.wordText,
+        surahId: s.word.surahId,
+        surahName: s.word.surahName,
+        ayah: s.word.ayah,
+        page: s.page,
+      ),
+    );
     _toast('تم تحديد خطأ حفظ');
   }
 
-  void _onWordLongPressed(int highlightType, WordModel word, Rect rect, int? ayah,
-      List<WordModel> ayahWords, int page) {
+  void _hideWord(_Selection s) {
+    _closeMenu();
+    if (s.word.location case final location?) _controller.hideWords([location]);
+  }
+
+  void _hideAya(_Selection s) {
+    _closeMenu();
+    // The aya's number stays, to show where the aya is.
+    _controller.hideWords([
+      for (final w in s.ayahWords)
+        if (!w.isAyahNumber && w.location != null) w.location!,
+    ]);
+  }
+
+  void _showAll() {
+    _closeMenu();
+    _controller.showAllWords();
+  }
+
+  void _focusWord(_Selection s) {
+    _closeMenu();
+    _controller.toggleFocus(s.word.location);
+  }
+
+  Future<void> _wardStart(_Selection s) async {
+    _closeMenu();
+    await _controller.startWard(s.word.surahId, s.ayah ?? s.word.ayah);
+  }
+
+  Future<void> _wardEnd(_Selection s) async {
+    _closeMenu();
+    if (!await _controller.endWard(s.word.surahId, s.ayah ?? s.word.ayah)) {
+      _toast('نهاية الورد لازم تكون بعد بدايته');
+    }
+  }
+
+  Future<void> _wardClear() async {
+    _closeMenu();
+    await _controller.clearWard();
+  }
+
+  void _onWordLongPressed(
+    int highlightType,
+    WordModel word,
+    Rect rect,
+    int? ayah,
+    List<WordModel> ayahWords,
+    int page,
+  ) {
     // Clear any search-result highlight so the new selection shows.
     _controller.clearExternalHighlight();
-    setState(() => _selection = _Selection(
-          word: word,
-          ayah: ayah,
-          ayahWords: ayahWords,
-          page: page,
-          rect: rect,
-        ));
+    setState(
+      () => _selection = _Selection(
+        word: word,
+        ayah: ayah,
+        ayahWords: ayahWords,
+        page: page,
+        rect: rect,
+      ),
+    );
   }
 
   void _onWordClicked(WordModel word, int page) {
     _controller.clearExternalHighlight();
     if (_selection != null) _closeMenu();
+    // A tap on the empty place of a hidden word shows it again.
+    if (word.location case final location? when _controller.showWord(location)) {
+      return;
+    }
     final error = _controller.errorWords.where((e) => e.location == word.location).firstOrNull;
     if (error != null) {
       showErrorWordBottomSheet(context, error);
@@ -152,10 +213,10 @@ class _QuranScreenState extends State<QuranScreen> {
   }
 
   void _openDisplay() => showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: config.bgColor,
-        builder: (_) => _DisplaySheet(controller: _controller, fontColor: config.fontColor),
-      );
+    context: context,
+    backgroundColor: config.bgColor,
+    builder: (_) => _DisplaySheet(controller: _controller, fontColor: config.fontColor),
+  );
 
   Future<void> _openIndex() async {
     _controller.loadIndex();
@@ -212,6 +273,22 @@ class _QuranScreenState extends State<QuranScreen> {
                           pageBackground: config.bgColor,
                           fontColor: fontColor,
                           suraHeaderColor: config.surahHeaderColor,
+                          suraFrame: config.suraFrame,
+                          pageBorder: config.pageBorder,
+                          pageBorderColor: config.pageBorderColor,
+                          highlightedRanges: [
+                            if (_controller.ward case final ward?)
+                              QuranAyaRange(
+                                ward.fromSurah,
+                                ward.fromAya,
+                                ward.toSurah,
+                                ward.toAya,
+                                _wardColor,
+                              ),
+                          ],
+                          hiddenWordLocations: _controller.hiddenWords,
+                          focusedWordLocation: _controller.focusedWord,
+                          focusedWordColor: config.highlightColor,
                           suraNameColor: config.surahTitleColor,
                           highlightColor: config.highlightColor,
                           ayahNumberColor: config.ayahNumberColor,
@@ -224,8 +301,7 @@ class _QuranScreenState extends State<QuranScreen> {
                           showQuarterToast: _controller.showQuarterToast,
                           headerColor: fontColor.withValues(alpha: 0.6),
                           loadingBuilder: (context, progress) => Center(
-                            child: CircularProgressIndicator(
-                                value: progress, color: fontColor),
+                            child: CircularProgressIndicator(value: progress, color: fontColor),
                           ),
                           pageToOpen: _controller.pageToOpen,
                           navigator: _controller.navigator,
@@ -235,9 +311,7 @@ class _QuranScreenState extends State<QuranScreen> {
                             for (final b in _controller.bookmarks) (b.surahId, b.ayah),
                           ],
                           bookmarkHighlightColor: config.bookmarkHighlightColor,
-                          errorWordLocations: {
-                            for (final e in _controller.errorWords) e.location,
-                          },
+                          errorWordLocations: {for (final e in _controller.errorWords) e.location},
                           errorHighlightColor: config.errorHighlightColor,
                           onWordLongPressed: _onWordLongPressed,
                           onWordClicked: _onWordClicked,
@@ -282,7 +356,9 @@ class _QuranScreenState extends State<QuranScreen> {
     final topLeft = stackBox?.globalToLocal(selection.rect.topLeft) ?? selection.rect.topLeft;
     final localRect = topLeft & selection.rect.size;
     final isBookmarked = _controller.isBookmarked(
-        selection.word.surahId, selection.ayah ?? selection.word.ayah);
+      selection.word.surahId,
+      selection.ayah ?? selection.word.ayah,
+    );
     return [
       // Tap outside the menu closes it.
       Positioned.fill(
@@ -294,6 +370,16 @@ class _QuranScreenState extends State<QuranScreen> {
           child: QuranContextMenu(
             isBookmarked: isBookmarked,
             isWordMode: !_isAyaMode,
+            isFocused: selection.word.location == _controller.focusedWord,
+            hasHidden: _controller.hiddenWords.isNotEmpty,
+            hasWard: _controller.ward != null,
+            onFocusWord: () => _focusWord(selection),
+            onHideWord: () => _hideWord(selection),
+            onHideAya: () => _hideAya(selection),
+            onShowAll: _showAll,
+            onWardStart: () => _wardStart(selection),
+            onWardEnd: () => _wardEnd(selection),
+            onWardClear: _wardClear,
             onCopy: () => _copy(selection),
             onShare: () => _share(selection),
             onBookmark: () => _toggleBookmark(selection),
@@ -384,10 +470,7 @@ class _DisplaySheet extends StatelessWidget {
               Row(
                 children: [
                   Expanded(child: Text(strings.juzAndSuraNames, style: style)),
-                  Switch(
-                    value: controller.showHeader,
-                    onChanged: controller.setShowHeader,
-                  ),
+                  Switch(value: controller.showHeader, onChanged: controller.setShowHeader),
                 ],
               ),
               Row(
@@ -407,12 +490,23 @@ class _DisplaySheet extends StatelessWidget {
   }
 }
 
-/// Long-press menu: listen (placeholder), copy, share, bookmark, mark error.
+/// Long-press menu: focus, hide or show words, listen (placeholder), copy,
+/// share, bookmark, the daily portion, mark error.
 class QuranContextMenu extends StatelessWidget {
   const QuranContextMenu({
     super.key,
     required this.isBookmarked,
     required this.isWordMode,
+    required this.isFocused,
+    required this.hasHidden,
+    required this.hasWard,
+    required this.onFocusWord,
+    required this.onHideWord,
+    required this.onHideAya,
+    required this.onShowAll,
+    required this.onWardStart,
+    required this.onWardEnd,
+    required this.onWardClear,
     required this.onCopy,
     required this.onShare,
     required this.onBookmark,
@@ -421,6 +515,16 @@ class QuranContextMenu extends StatelessWidget {
 
   final bool isBookmarked;
   final bool isWordMode;
+  final bool isFocused;
+  final bool hasHidden;
+  final bool hasWard;
+  final VoidCallback onFocusWord;
+  final VoidCallback onHideWord;
+  final VoidCallback onHideAya;
+  final VoidCallback onShowAll;
+  final VoidCallback onWardStart;
+  final VoidCallback onWardEnd;
+  final VoidCallback onWardClear;
   final VoidCallback onCopy;
   final VoidCallback onShare;
   final VoidCallback onBookmark;
@@ -429,12 +533,12 @@ class QuranContextMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget item(String text, VoidCallback? onTap, {Color color = Colors.black}) => InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Text(text, style: TextStyle(color: color)),
-          ),
-        );
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Text(text, style: TextStyle(color: color)),
+      ),
+    );
     const divider = Divider(height: 1, color: Color(0xFFEEEEEE));
     return Material(
       color: Colors.white,
@@ -444,27 +548,44 @@ class QuranContextMenu extends StatelessWidget {
         side: const BorderSide(color: Color(0xFFD3D3D3)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicWidth(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            item('استماع للآية', () {}),
-            divider,
-            item('نسخ', onCopy),
-            divider,
-            item('مشاركة', onShare),
-            divider,
-            item(
-              isBookmarked ? 'إزالة من المرجعيات' : 'إضافة للمرجعيات',
-              onBookmark,
-              color: isBookmarked ? const Color(0xFFE57373) : Colors.black,
+      // It scrolls rather than leave the screen.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 420),
+        child: SingleChildScrollView(
+          child: IntrinsicWidth(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                item(isFocused ? 'إلغاء تظليل الكلمة' : 'تظليل الكلمة', onFocusWord),
+                divider,
+                item('إخفاء الكلمة', onHideWord),
+                divider,
+                if (!isWordMode) ...[item('إخفاء الآية', onHideAya), divider],
+                if (hasHidden) ...[item('إظهار كل الكلمات', onShowAll), divider],
+                item('استماع للآية', () {}),
+                divider,
+                item('نسخ', onCopy),
+                divider,
+                item('مشاركة', onShare),
+                divider,
+                item(
+                  isBookmarked ? 'إزالة من المرجعيات' : 'إضافة للمرجعيات',
+                  onBookmark,
+                  color: isBookmarked ? const Color(0xFFE57373) : Colors.black,
+                ),
+                divider,
+                item('بداية الورد', onWardStart),
+                divider,
+                item('نهاية الورد', onWardEnd),
+                if (hasWard) ...[divider, item('إلغاء الورد', onWardClear)],
+                if (isWordMode) ...[
+                  divider,
+                  item('تحديد خطأ', onMarkError, color: const Color(0xFFE53935)),
+                ],
+              ],
             ),
-            if (isWordMode) ...[
-              divider,
-              item('تحديد خطأ', onMarkError, color: const Color(0xFFE53935)),
-            ],
-          ],
+          ),
         ),
       ),
     );

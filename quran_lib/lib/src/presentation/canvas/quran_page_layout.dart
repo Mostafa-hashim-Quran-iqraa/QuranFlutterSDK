@@ -4,8 +4,13 @@ import 'dart:ui';
 import '../../models/quran_models.dart';
 import '../../quran_constants.dart';
 
-/// Gap kept between words, in logical pixels.
+/// Gap kept between words, in logical pixels. The fonts of the Hafs pages
+/// have their spaces inside the words.
 const wordGapPx = 1.0;
+
+/// The same for a font without them (the riwayat), in font sizes. It is also
+/// their least gap on a reflowed line.
+const textFontWordGap = 0.2;
 
 /// Size of the Mushaf text at a font scale of 1, in logical pixels.
 const baseTextSize = 20.0;
@@ -24,12 +29,25 @@ class QuranPageLayout {
   /// Word → tap area, in widget coordinates (scale already applied).
   final List<(WordModel, Rect)> hitRects;
 
-  /// The word under [position], if any.
+  /// The word under [position], or the nearest one of its line when it is
+  /// between two words.
   WordModel? wordAt(Offset position) {
+    final (x, y) = (position.dx, position.dy);
+    WordModel? nearest;
+    var distance = double.infinity;
+    var left = double.infinity;
+    var right = double.negativeInfinity;
     for (final (word, rect) in hitRects) {
-      if (rect.contains(position)) return word;
+      if (y < rect.top || y >= rect.bottom) continue;
+      left = math.min(left, rect.left);
+      right = math.max(right, rect.right);
+      final d = math.max(0.0, math.max(rect.left - x, x - rect.right));
+      if (d < distance) {
+        distance = d;
+        nearest = word;
+      }
     }
-    return null;
+    return x >= left && x < right ? nearest : null;
   }
 
   /// The tap area of [word], in widget coordinates.
@@ -46,15 +64,27 @@ class QuranPageLayout {
   /// With a [fontScale] above 1 the Mushaf lines no longer fit: the same words
   /// flow, in order, into as many lines as they need, and the resulting
   /// [QuranPageLayout.size] can be taller than [size].
+  ///
+  /// [measure] gives a word's width at [textSize], the size of the text at a
+  /// scale of 1. [wordGap] is the least gap between words at that scale, and
+  /// [minReflowGap] the least above it, in font sizes.
   static QuranPageLayout compute({
     required QuranPageModel page,
     required Size size,
     required GlyphMeasurer measure,
     double fontScale = 1,
+    double textSize = baseTextSize,
+    double wordGap = wordGapPx,
+    double minReflowGap = defaultMinReflowGap,
   }) {
     if (fontScale > 1) {
       return _computeReflowed(
-          page: page, viewport: size, measure: measure, fontScale: fontScale);
+          page: page,
+          viewport: size,
+          measure: measure,
+          fontScale: fontScale,
+          baseSize: textSize,
+          minReflowGap: minReflowGap);
     }
     final lines = page.lines;
     final canvasWidth = size.width;
@@ -87,7 +117,7 @@ class QuranPageLayout {
 
       final widths = [for (final w in words) measure(w)];
       final totalWidth = widths.fold<double>(0, (a, b) => a + b);
-      final minGapTotal = words.length > 1 ? wordGapPx * (words.length - 1) : 0.0;
+      final minGapTotal = words.length > 1 ? wordGap * (words.length - 1) : 0.0;
       final scaleX = totalWidth + minGapTotal > canvasWidth
           ? canvasWidth / (totalWidth + minGapTotal)
           : 1.0;
@@ -99,6 +129,7 @@ class QuranPageLayout {
           canvasWidth: virtualWidth,
           isCentered: line.isCentered,
           widths: widths,
+          gap: wordGap,
         ))
           x + canvasWidth - virtualWidth,
       ];
@@ -127,12 +158,14 @@ class QuranPageLayout {
     required Size viewport,
     required GlyphMeasurer measure,
     required double fontScale,
+    required double baseSize,
+    required double minReflowGap,
   }) {
     final width = viewport.width;
-    final textSize = baseTextSize * fontScale;
+    final textSize = baseSize * fontScale;
     // The Mushaf page's own line spacing, kept readable on any screen shape.
     final lineHeight = (viewport.height / QuranConstants.linesPerPage)
-            .clamp(baseTextSize * 2, baseTextSize * 2.4) *
+            .clamp(baseSize * 2, baseSize * 2.4) *
         fontScale;
 
     final lines = <(LineModel, List<double>)>[];
@@ -141,7 +174,8 @@ class QuranPageLayout {
     var block = <LineModel>[];
     void flush() {
       if (block.isEmpty) return;
-      lines.addAll(_reflow(block, width, textSize, (w) => measure(w) * fontScale));
+      lines.addAll(
+          _reflow(block, width, textSize * minReflowGap, (w) => measure(w) * fontScale));
       block = [];
     }
 
@@ -195,10 +229,9 @@ class QuranPageLayout {
   static List<(LineModel, List<double>)> _reflow(
     List<LineModel> block,
     double width,
-    double textSize,
+    double minGap,
     GlyphMeasurer measure,
   ) {
-    final minGap = textSize * _minReflowGap;
     final centered = block.every((l) => l.isCentered);
     final lines = <(LineModel, List<double>)>[];
     var words = <WordModel>[];
@@ -240,7 +273,7 @@ class QuranPageLayout {
 
 /// Space between the words of a reflowed line, in font sizes: at least the
 /// first, and never stretched past the second to fill the line.
-const _minReflowGap = 0.08;
+const defaultMinReflowGap = 0.08;
 const _maxReflowGap = 0.8;
 
 /// Right-to-left positions on a reflowed line: justified, or centred when it
@@ -294,6 +327,7 @@ List<double> computeWordPositions({
   required double canvasWidth,
   required bool isCentered,
   required List<double> widths,
+  double gap = wordGapPx,
 }) {
   final count = widths.length;
   if (count == 0) return const [];
@@ -301,20 +335,20 @@ List<double> computeWordPositions({
   final positions = List<double>.filled(count, 0);
 
   if (isCentered || count == 1) {
-    final totalWithGaps = total + math.max(0, count - 1) * wordGapPx;
+    final totalWithGaps = total + math.max(0, count - 1) * gap;
     var x = (canvasWidth + totalWithGaps) / 2;
     for (var i = 0; i < count; i++) {
       x -= widths[i];
       positions[i] = x;
-      if (i < count - 1) x -= wordGapPx;
+      if (i < count - 1) x -= gap;
     }
   } else {
     final extra = math.max(0.0, canvasWidth - total);
-    final gap = count > 1 ? extra / (count - 1) : 0.0;
+    final spread = count > 1 ? extra / (count - 1) : 0.0;
     var x = canvasWidth - widths[0];
     for (var i = 0; i < count; i++) {
       positions[i] = x;
-      if (i < count - 1) x -= widths[i + 1] + gap;
+      if (i < count - 1) x -= widths[i + 1] + spread;
     }
   }
   return positions;

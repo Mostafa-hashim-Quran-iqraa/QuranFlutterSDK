@@ -71,11 +71,14 @@ class QuranPreparedPage extends ChangeNotifier {
       return layout;
     }
     shapeSome(_pending.length);
-    final scale = style.textSize / baseTextSize;
+    final scale = style.textSize / style.baseTextSize;
     final layout = QuranPageLayout.compute(
       page: page,
       size: size,
       fontScale: scale,
+      textSize: style.baseTextSize,
+      wordGap: style.wordGap,
+      minReflowGap: style.minReflowGap,
       measure: (word) => _words[word]!.width / scale,
     );
     dropImages();

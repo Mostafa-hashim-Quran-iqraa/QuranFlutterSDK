@@ -15,6 +15,9 @@ class QuranReaderConfig {
     this.bgColor = const Color(0xFFFDF8F2),
     this.fontColor = const Color(0xFF000000),
     this.surahHeaderColor = const Color(0xFF000000),
+    this.suraFrame = QuranSuraFrame.classic,
+    this.pageBorder = QuranPageBorder.none,
+    this.pageBorderColor,
     this.surahTitleColor = const Color(0xFF000000),
     this.highlightColor = const Color(0xFFDBEBF7),
     this.bookmarkHighlightColor = QuranColors.bookmarkHighlight,
@@ -32,7 +35,13 @@ class QuranReaderConfig {
   final int quranPagesVersion;
   final Color bgColor;
   final Color fontColor;
-  final Color surahHeaderColor;
+  /// Null for the frame's own colours.
+  final Color? surahHeaderColor;
+  final QuranSuraFrame suraFrame;
+  final QuranPageBorder pageBorder;
+
+  /// Null for the border's own colours.
+  final Color? pageBorderColor;
   final Color surahTitleColor;
   final Color highlightColor;
   final Color bookmarkHighlightColor;
@@ -58,6 +67,9 @@ class QuranReaderConfig {
         bgColor: bgColor,
         fontColor: fontColor,
         surahHeaderColor: surahHeaderColor,
+        suraFrame: suraFrame,
+        pageBorder: pageBorder,
+        pageBorderColor: pageBorderColor,
         surahTitleColor: surahTitleColor,
         highlightColor: highlightColor,
         bookmarkHighlightColor: bookmarkHighlightColor,

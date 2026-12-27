@@ -49,6 +49,9 @@ class QuranErrorView extends StatelessWidget {
             const SizedBox(height: 16),
             Text(message,
                 textAlign: TextAlign.center,
+                // A long one never pushes the button off the screen.
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 13, color: Color(0xFF555555))),
             const SizedBox(height: 20),
             Material(

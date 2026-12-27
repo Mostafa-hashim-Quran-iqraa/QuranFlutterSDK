@@ -44,7 +44,41 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
               children: [
                 _ColorSection(title: s.pageBackgroundColor, choices: c.bgColors, controller: c),
                 _ColorSection(title: s.fontColor, choices: c.fontColors, controller: c),
-                _ColorSection(title: s.suraHeaderColor, choices: c.surahHeaderColors, controller: c),
+                _SectionTitle(s.suraFrame),
+                _ChoiceTiles<QuranSuraFrame>(
+                  choices: QuranSuraFrame.values,
+                  selected: c.suraFrame,
+                  width: 180,
+                  height: 44,
+                  onSelect: (frame) => c.update(() => c.suraFrame = frame),
+                  tile: (frame) => frame.image == null
+                      ? _NoFrame(s.noFrame)
+                      : Image.asset(frame.image!, fit: BoxFit.fitWidth),
+                ),
+                if (c.suraFrame != QuranSuraFrame.none)
+                  _ColorSection(
+                      title: s.suraHeaderColor, choices: c.surahHeaderColors, controller: c),
+                _SectionTitle(s.pageBorder),
+                _ChoiceTiles<QuranPageBorder>(
+                  choices: QuranPageBorder.values,
+                  selected: c.pageBorder,
+                  width: 64,
+                  height: 90,
+                  onSelect: (border) => c.update(() => c.pageBorder = border),
+                  tile: (border) => border == QuranPageBorder.none
+                      ? _NoFrame(s.noFrame)
+                      : QuranPageBorderBox(
+                          border: border,
+                          color: frameColor(c.pageBorderColors.selectedCode),
+                          // A small picture needs more of it, to be seen.
+                          depth: 0.16,
+                          gap: 2,
+                          child: const SizedBox.expand(),
+                        ),
+                ),
+                if (c.pageBorder != QuranPageBorder.none)
+                  _ColorSection(
+                      title: s.pageBorderColor, choices: c.pageBorderColors, controller: c),
                 _ColorSection(title: s.suraTitleColor, choices: c.surahTitleColors, controller: c),
                 _ColorSection(title: s.ayaNumberColor, choices: c.ayaNumberColors, controller: c),
                 _ColorSection(title: s.highlightColor, choices: c.highlightColors, controller: c),
@@ -73,20 +107,26 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
                   first: (s.bold, c.isBoldFont, () => c.update(() => c.isBoldFont = true)),
                   second: (s.regular, !c.isBoldFont, () => c.update(() => c.isBoldFont = false)),
                 ),
-                _ToggleSection(
-                  title: s.quranPagesVersion,
-                  first: (
-                    s.kingFahd1441,
-                    c.quranPagesVersion == QuranConstants.versionKingFahd1441,
-                    () => c.update(
-                        () => c.quranPagesVersion = QuranConstants.versionKingFahd1441),
-                  ),
-                  second: (
-                    s.kingFahd1441Colored,
-                    c.quranPagesVersion == QuranConstants.versionKingFahd1441Colored,
-                    () => c.update(() =>
-                        c.quranPagesVersion = QuranConstants.versionKingFahd1441Colored),
-                  ),
+                _SectionTitle(s.quranPagesVersion),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final version in MainController.versions)
+                      ChoiceChip(
+                        label: Text(s.mushaf(version)),
+                        selected: c.quranPagesVersion == version,
+                        showCheckmark: false,
+                        selectedColor: AppColors.colorPrimary,
+                        labelStyle: TextStyle(
+                          fontSize: 13,
+                          color: c.quranPagesVersion == version
+                              ? AppColors.white
+                              : AppColors.colorPrimary,
+                        ),
+                        onSelected: (_) => c.update(() => c.quranPagesVersion = version),
+                      ),
+                  ],
                 ),
                 _SectionTitle(s.pageNumber),
                 TextField(
@@ -179,12 +219,18 @@ class _ColorSection extends StatelessWidget {
                       color: selected ? AppColors.colorPrimary : AppColors.gray200,
                     ),
                   ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: parseHexColor(choices.codes[i]),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
+                  child: choices.codes[i] == ownColors
+                      ? Center(
+                          child: Text(AppStrings.of(context).ownColors,
+                              style: const TextStyle(
+                                  fontSize: 11, color: AppColors.colorPrimary)),
+                        )
+                      : DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: parseHexColor(choices.codes[i]),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
                 ),
               );
             },
@@ -193,6 +239,66 @@ class _ColorSection extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A row of pictures to choose one of.
+class _ChoiceTiles<T> extends StatelessWidget {
+  const _ChoiceTiles({
+    required this.choices,
+    required this.selected,
+    required this.width,
+    required this.height,
+    required this.onSelect,
+    required this.tile,
+  });
+
+  final List<T> choices;
+  final T selected;
+  final double width;
+  final double height;
+  final ValueChanged<T> onSelect;
+  final Widget Function(T choice) tile;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height + 12,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: choices.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (context, i) {
+          final choice = choices[i];
+          final isSelected = choice == selected;
+          return GestureDetector(
+            onTap: () => onSelect(choice),
+            child: Container(
+              width: width + 12,
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  width: isSelected ? 2 : 1,
+                  color: isSelected ? AppColors.colorPrimary : AppColors.gray200,
+                ),
+              ),
+              child: Center(child: tile(choice)),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _NoFrame extends StatelessWidget {
+  const _NoFrame(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Text(label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 12, color: AppColors.colorPrimary));
 }
 
 typedef _Toggle = (String label, bool selected, VoidCallback onTap);

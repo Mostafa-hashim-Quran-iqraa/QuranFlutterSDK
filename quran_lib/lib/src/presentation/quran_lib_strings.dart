@@ -24,6 +24,8 @@ class QuranLibStrings {
   String get downloadingFailed => _ar ? 'فشل التنزيل' : 'Downloading Failed';
   String get preparingQuranFiles =>
       _ar ? 'جاري إعداد ملفات المصحف…' : 'Preparing quran files…';
+  String get versionNotAvailable =>
+      _ar ? 'هذا المصحف غير متاح على الخادم بعد' : 'This Mushaf is not on the server yet';
   String get tryAgain => _ar ? 'إعادة المحاولة' : 'Try Again';
   String get error => _ar ? 'خطأ' : 'Error';
   String get errorLoadingQuran =>

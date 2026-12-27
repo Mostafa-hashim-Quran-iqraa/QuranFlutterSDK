@@ -113,10 +113,12 @@ class _QuranDataGuardState extends State<QuranDataGuard> {
             label: strings.preparingQuranFiles,
             progress: null,
           ),
-        QuranSetupError(:final message) => _WhiteBox(
+        QuranSetupError(:final message, :final isVersionNotAvailable) => _WhiteBox(
             child: QuranErrorView(
               title: strings.downloadingFailed,
-              message: message ?? strings.errorWhileDownloadingFiles,
+              message: isVersionNotAvailable
+                  ? strings.versionNotAvailable
+                  : message ?? strings.errorWhileDownloadingFiles,
               retryLabel: strings.tryAgain,
               onRetry: retry,
             ),

@@ -38,8 +38,11 @@ final class QuranSetupDone extends QuranSetupState {
 /// A download or IO error happened. [message] is null when the error had no
 /// readable message.
 final class QuranSetupError extends QuranSetupState {
-  const QuranSetupError(this.message);
+  const QuranSetupError(this.message, {this.isVersionNotAvailable = false});
   final String? message;
+
+  /// The database on the server does not have the Mushaf asked for yet.
+  final bool isVersionNotAvailable;
 }
 
 /// Checks the required files and downloads the missing ones.
@@ -69,7 +72,7 @@ class QuranSetupController extends ChangeNotifier {
     final storage = await _storage();
     final ready = needsFonts
         ? storage.isAllReady(versionNumber)
-        : storage.isDataReady();
+        : storage.isDataReady(versionNumber);
     if (ready) {
       _set(const QuranSetupDone());
       return;
@@ -77,11 +80,13 @@ class QuranSetupController extends ChangeNotifier {
     _running = true;
     final manager = QuranDownloadManager(storage);
     try {
-      if (!storage.isDbReady()) {
-        await _runStep(QuranSetupStep.data,
-            (p, e) => manager.setupDb(onProgress: p, onExtracting: e));
+      if (!storage.isDbReady(versionNumber)) {
+        await _runStep(
+            QuranSetupStep.data,
+            (p, e) => manager.setupDb(
+                onProgress: p, onExtracting: e, version: versionNumber));
       }
-      if (!storage.isJsonReady()) {
+      if (QuranStorage.needsJson(versionNumber) && !storage.isJsonReady()) {
         await _runStep(QuranSetupStep.data,
             (p, e) => manager.setupJson(onProgress: p, onExtracting: e));
       }
@@ -94,6 +99,8 @@ class QuranSetupController extends ChangeNotifier {
       // Freshly downloaded files: forget anything read before.
       QuranLib.repository.clearCache();
       _set(const QuranSetupDone());
+    } on QuranVersionNotAvailableException {
+      _set(const QuranSetupError(null, isVersionNotAvailable: true));
     } on Object catch (e) {
       final message = e.toString();
       _set(QuranSetupError(message.isEmpty ? null : message));

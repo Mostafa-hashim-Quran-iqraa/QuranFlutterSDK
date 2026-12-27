@@ -31,7 +31,7 @@ dependencies:
     git:
       url: https://github.com/Mostafa-hashim-Quran-iqraa/QuranFlutterSDK.git
       path: quran_lib     # the package lives in this sub-folder of the repo
-      ref: v1.2.1         # a tag (recommended), a branch, or a commit
+      ref: v1.4.0         # a tag (recommended), a branch, or a commit
 ```
 
 - Pin `ref` to a tag so a project does not change when new commits land. To move a project
@@ -53,16 +53,16 @@ dependencies:
 
 ### Releasing a new version
 
-1. Change `version:` in `quran_lib/pubspec.yaml` (e.g. `1.2.0`).
+1. Change `version:` in `quran_lib/pubspec.yaml` (e.g. `1.4.0`).
 2. Commit and push.
 3. Tag the commit and push the tag:
 
 ```powershell
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.4.0
+git push origin v1.4.0
 ```
 
-4. In each project, set `ref: v1.2.0` and run `flutter pub upgrade quran_lib`.
+4. In each project, set `ref: v1.4.0` and run `flutter pub upgrade quran_lib`.
 
 ### Minimal example
 
@@ -87,6 +87,13 @@ QuranPageCanvasModeScreen(
   errorBackgroundColor: const Color(0x33E53935), // behind them, for the tajweed fonts
   hiddenWordLocations: const {'1:2:4'},      // not drawn: their places stay empty
   focusedWordLocation: '1:2:3',              // over focusedWordColor, and scrolled to
+  highlightedRanges: const [                 // e.g. a daily portion, from aya to aya
+    QuranAyaRange(2, 1, 2, 20, Color(0x4443A047)),
+  ],
+  suraFrame: QuranSuraFrame.madinahFine,     // QuranSuraFrame.none: no frame
+  suraHeaderColor: null,                     // null: the frame's own colours
+  pageBorder: QuranPageBorder.hafs,          // default QuranPageBorder.none
+  pageBorderColor: Colors.teal,              // null: the border's own colours
   navigator: navigator,                      // QuranPageNavigator, to jump pages
   onWordLongPressed: (type, word, rect, ayah, ayahWords, page) { ... },
   onClickSurahName: (surah) { ... },
@@ -100,6 +107,22 @@ QuranPageCanvasModeScreen(
   errorBuilder: (context, retry) => ...,
 )
 ```
+
+**Riwayat.** Besides Hafs (`versionKingFahd1441`, `versionKingFahd1441Colored`),
+`quranPagesVersion` takes `versionWarsh`, `versionQalun`, `versionShubah`, `versionDuri` and
+`versionSusi`. Their pages are drawn with one KFGQPC font each, shipped in the package, and
+their words, surah names, quarters and index come from the same downloaded database. Pass the
+same `version:` to `QuranLib.search` (`searchAyas`, `getJuzIndex`, `getSurahList`,
+`getQuarters`). If the server's database has no tables for a riwaya yet, the guard says so
+(`QuranVersionNotAvailableException`).
+
+**Database updates.** The database carries a version (`.quran_db_version`). When the library
+needs a newer one it downloads it again, and keeps using the old one if that download fails.
+A cut download goes on from where it stopped.
+
+**Frames.** The surah frame and page border pictures and their licences are in
+`quran_lib/assets/frames/` and `quran_lib/LICENSES/frames/`. The `QuranSuraFrame.quranAndroid`
+frame comes from quran_android, under GPL-3; leave it out of closed-source apps.
 
 **Font size.** At `fontScale: 1` the page is the printed Mushaf's, line by line. Above it, the
 same words flow in order into as many lines as they need and the page scrolls down. Every page

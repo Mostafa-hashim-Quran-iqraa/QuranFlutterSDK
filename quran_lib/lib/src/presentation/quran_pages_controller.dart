@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../data/quran_repository.dart';
+import '../data/quran_riwaya.dart';
 import '../data/quran_storage.dart';
 import '../models/quran_models.dart';
 import '../quran_constants.dart';
@@ -14,6 +15,9 @@ import '../quran_lib_config.dart';
 /// Font family of the bundled surah-name ligature font.
 const surahNameFontFamily = 'SurahNameV4';
 const quranLibPackage = 'quran_lib';
+
+/// The family of [riwaya]'s font, as a [TextStyle] without a package names it.
+String riwayaFontFamily(Riwaya riwaya) => 'packages/$quranLibPackage/${riwaya.fontFamily}';
 
 /// Loads the pages and the per-page fonts for the Mushaf screens
 /// (the Android `QuranViewModel`).
@@ -41,6 +45,9 @@ class QuranPagesController extends ChangeNotifier {
   List<QuranPageModel> get pages => _pages;
   int get pagesVersion => _version;
 
+  /// Null for Hafs.
+  Riwaya? get riwaya => Riwaya.of(_version);
+
   /// Header + basmala images, decoded once.
   ui.Image? suraHeaderImage;
   ui.Image? basmalaImage;
@@ -59,7 +66,7 @@ class QuranPagesController extends ChangeNotifier {
     _notify();
     try {
       final results = await Future.wait<Object?>([
-        _repository.getQuranPages(),
+        _repository.getQuranPages(version: versionNumber),
         _QuranImages.header(),
         _QuranImages.basmala(),
       ]);
@@ -86,6 +93,8 @@ class QuranPagesController extends ChangeNotifier {
   /// Font family of [page] when its font is registered, otherwise null (the
   /// font then starts loading and listeners are notified once it is ready).
   String? fontFamilyForPage(int page) {
+    // A riwaya has one font for all its pages, in the library itself.
+    if (riwaya case final riwaya?) return riwayaFontFamily(riwaya);
     final family = _QuranFontRegistry.familyFor(_version, page);
     if (_QuranFontRegistry.isLoaded(family)) return family;
     _loadFont(page);
@@ -103,6 +112,7 @@ class QuranPagesController extends ChangeNotifier {
 
   void _loadFont(int page) {
     final version = _version;
+    if (Riwaya.of(version) != null) return;
     final family = _QuranFontRegistry.familyFor(version, page);
     if (_QuranFontRegistry.isLoaded(family)) return;
     _QuranFontRegistry.load(family, () async {

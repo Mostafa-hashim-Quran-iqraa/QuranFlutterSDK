@@ -1,6 +1,16 @@
 import '../models/quran_models.dart';
 
-/// Where each of the 240 quarters of the Mushaf starts, as `(surah, aya)`.
+/// Where a quarter starts. [page] is that of the quarter itself; null when it
+/// is the page of its aya.
+class QuarterStart {
+  const QuarterStart(this.surah, this.aya, {this.page});
+
+  final int surah;
+  final int aya;
+  final int? page;
+}
+
+/// Where each of the 240 quarters of the Hafs Mushaf starts, as `(surah, aya)`.
 /// One juz per line: two hizbs of four quarters.
 const _quarterStarts = [
   (1, 1), (2, 26), (2, 44), (2, 60), (2, 75), (2, 92), (2, 106), (2, 124), // juz 1
@@ -37,10 +47,12 @@ const _quarterStarts = [
 
 /// The 240 quarters in Mushaf order. A quarter whose aya is not in [data] is
 /// left out; the others keep their numbers.
-List<QuarterIndexItem> buildQuarters(QuranFileResponseModel data) {
+List<QuarterIndexItem> buildQuarters(QuranFileResponseModel data,
+    [List<QuarterStart>? starts]) {
   final surahById = {for (final s in data.suras) s.id: s};
+  final all = starts ?? [for (final (s, a) in _quarterStarts) QuarterStart(s, a)];
   return [
-    for (final (i, (surahId, ayaNumber)) in _quarterStarts.indexed)
+    for (final (i, QuarterStart(surah: surahId, aya: ayaNumber, :page)) in all.indexed)
       if (surahById[surahId] case final surah?)
         for (final aya in surah.ayas)
           if (aya.aya == ayaNumber)
@@ -49,8 +61,16 @@ List<QuarterIndexItem> buildQuarters(QuranFileResponseModel data) {
               surahId: surahId,
               surahNameAr: surah.nameAr ?? '',
               aya: ayaNumber,
-              page: aya.page ?? surah.pageNumber ?? 1,
-              firstAyaText: (aya.text ?? '').replaceFirst('۞', '').trimLeft(),
+              page: page ?? _positive(aya.page) ?? surah.pageNumber ?? 1,
+              firstAyaText: _afterQuarterMark(aya.text ?? ''),
             ),
   ];
+}
+
+int? _positive(int? page) => page != null && page > 0 ? page : null;
+
+/// What follows the ۞, which a riwaya's text may have after other marks.
+String _afterQuarterMark(String text) {
+  final mark = text.indexOf('۞');
+  return (mark < 0 ? text : text.substring(mark + 1)).trimLeft();
 }

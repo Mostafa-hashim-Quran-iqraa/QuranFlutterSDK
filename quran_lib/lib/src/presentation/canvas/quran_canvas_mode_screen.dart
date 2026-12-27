@@ -1,13 +1,17 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/quran_models.dart';
 import '../../quran_constants.dart';
 import '../../util/arabic_utils.dart';
+import '../quran_aya_range.dart';
 import '../quran_colors.dart';
 import '../quran_data_guard.dart';
+import '../quran_frames.dart';
 import '../quran_lib_strings.dart';
+import '../quran_page_border.dart';
 import '../quran_page_navigator.dart';
 import '../quran_pages_controller.dart';
 import '../widgets/quran_quarter_toast.dart';
@@ -49,6 +53,9 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
     this.headerColor,
     this.showQuarterToast = false,
     this.suraHeaderColor = QuranColors.greenDark,
+    this.suraFrame = QuranSuraFrame.classic,
+    this.pageBorder = QuranPageBorder.none,
+    this.pageBorderColor,
     this.suraNameColor = QuranColors.greenDark,
     this.highlightColor = QuranColors.colorPrimaryMoreLight,
     this.ayahNumberColor = QuranColors.redLight,
@@ -62,6 +69,7 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
     this.surahIdToHighlight = -1,
     this.bookmarkedAyas = const [],
     this.bookmarkHighlightColor = QuranColors.bookmarkHighlight,
+    this.highlightedRanges = const [],
     this.errorWordLocations = const {},
     this.errorHighlightColor = QuranColors.errorHighlight,
     this.errorBackgroundColor,
@@ -80,7 +88,10 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
   });
 
   /// [QuranConstants.versionKingFahd1441] or
-  /// [QuranConstants.versionKingFahd1441Colored].
+  /// [QuranConstants.versionKingFahd1441Colored] for Hafs, or one of the other
+  /// riwayat: [QuranConstants.versionWarsh], [QuranConstants.versionQalun],
+  /// [QuranConstants.versionShubah], [QuranConstants.versionDuri] or
+  /// [QuranConstants.versionSusi].
   final int quranPagesVersion;
 
   /// Reverses the pager direction. The pager already follows the ambient
@@ -101,7 +112,18 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
   /// [fontColor], with [pageBackground] for the text.
   final bool showQuarterToast;
 
-  final Color suraHeaderColor;
+  /// Colour of the [suraFrame]; its own colours when null.
+  final Color? suraHeaderColor;
+
+  /// The frame around the names of the surahs.
+  final QuranSuraFrame suraFrame;
+
+  /// The border around the text of every page. The text gets smaller to stay
+  /// inside it.
+  final QuranPageBorder pageBorder;
+
+  /// Its colour; its own colours when null.
+  final Color? pageBorderColor;
   final Color suraNameColor;
   final Color highlightColor;
   final Color ayahNumberColor;
@@ -127,6 +149,10 @@ class QuranPageCanvasModeScreen extends StatefulWidget {
   /// `(surahId, ayaNumber)` pairs drawn with [bookmarkHighlightColor].
   final List<(int, int)> bookmarkedAyas;
   final Color bookmarkHighlightColor;
+
+  /// Ayas highlighted together, each range in its own colour, such as a daily
+  /// portion. Bookmarks and the selection are drawn over them.
+  final List<QuranAyaRange> highlightedRanges;
 
   /// Word locations (`surah:ayah:word`) drawn with [errorHighlightColor].
   final Set<String> errorWordLocations;
@@ -197,24 +223,66 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
   final _controller = QuranPagesController();
   final _turn = QuranPageTurn();
   late final _cache = QuranPageCache(
-    pageAt: (index) => _controller.pages.elementAtOrNull(index),
+    // The pages around the first ones are asked for too.
+    pageAt: (index) => index < 0 ? null : _controller.pages.elementAtOrNull(index),
     styleFor: _styleFor,
     errorWords: () => config.errorWordLocations,
     images: () => QuranPageImages(
-      suraHeader: _controller.suraHeaderImage,
+      suraHeader: _frameImage,
       basmala: _controller.basmalaImage,
     ),
   );
+
+  /// The picture of [QuranPageCanvasModeScreen.suraFrame], once loaded.
+  ui.Image? _frameImage;
+  bool _isFrameReady = false;
+
+  /// How much smaller the text is inside a page border: the same on every
+  /// page, since they all have one size.
+  double _textScale = 1;
+
+  void _loadFrame() {
+    final frame = config.suraFrame;
+    final asset = frame.image;
+    _frameImage = null;
+    _isFrameReady = asset == null;
+    if (asset == null) return;
+    QuranFrameImages.load(asset).then<ui.Image?>((image) => image, onError: (Object e) {
+      debugPrint('quran_lib: the frame $frame was not loaded: $e');
+      return null;
+    }).then((image) {
+      if (!mounted || config.suraFrame != frame) return;
+      setState(() {
+        _frameImage = image;
+        _isFrameReady = true;
+      });
+      _cache.schedule();
+    });
+  }
+
+  /// Called by a page with the scale of its text, before it is drawn.
+  void _reportTextScale(double scale) {
+    if ((scale - _textScale).abs() < 1e-6) return;
+    _textScale = scale;
+    // The pages already built have the old one.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
   late PageController _pageController;
   int _currentPage = 0;
   final _visiblePage = ValueNotifier(0);
 
   QuranPageStyle? _styleFor(int index) {
     final fontFamily = _controller.fontFamilyForPage(index + 1);
-    if (fontFamily == null) return null;
+    if (fontFamily == null || !_isFrameReady) return null;
+    final riwaya = _controller.riwaya;
+    final hasBorder = config.pageBorder != QuranPageBorder.none;
+    final base = baseTextSize * (hasBorder ? _textScale : 1);
     return QuranPageStyle(
       fontFamily: fontFamily,
-      textSize: baseTextSize * math.max(1, config.fontScale),
+      textSize: base * math.max(1, config.fontScale),
+      baseTextSize: base,
       fontColor: config.fontColor,
       highlightColor: config.highlightColor,
       ayahNumberColor: config.ayahNumberColor,
@@ -224,7 +292,13 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
       errorHighlightColor: config.errorHighlightColor,
       isBold: config.isFontBold,
       highlightType: config.highlightType,
-      horizontalPadding: _QuranPageItem._horizontalPadding,
+      horizontalPadding: hasBorder ? 0 : _QuranPageItem._horizontalPadding,
+      // The name is a drawing with room around it in Hafs, and text in the others.
+      suraNameFontFamily: riwaya == null ? surahNameFontFamily : riwayaFontFamily(riwaya),
+      suraNamePackage: riwaya == null ? quranLibPackage : null,
+      suraNameScale: riwaya == null ? 1.4 : 1,
+      isSuraHeaderSilhouette: config.suraFrame.isSilhouette,
+      isTextFont: riwaya != null,
     );
   }
 
@@ -236,6 +310,7 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _loadFrame();
     _currentPage = _indexOf(config.pageToOpen);
     _visiblePage.value = _currentPage + 1;
     _cache.moveTo(_currentPage);
@@ -276,6 +351,7 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
     if (oldWidget.config.quranPagesVersion != config.quranPagesVersion) {
       _controller.load(config.quranPagesVersion);
     }
+    if (oldWidget.config.suraFrame != config.suraFrame) _loadFrame();
     if (oldWidget.config.navigator != config.navigator) {
       oldWidget.config.navigator?.removeListener(_onNavigatorRequest);
       config.navigator?.addListener(_onNavigatorRequest);
@@ -332,6 +408,7 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
           };
           return QuranQuarterToast(
             enabled: config.showQuarterToast,
+            version: config.quranPagesVersion,
             page: _visiblePage,
             background: config.fontColor,
             foreground: config.pageBackground,
@@ -358,7 +435,8 @@ class _QuranCanvasPagerState extends State<_QuranCanvasPager>
                         index: index,
                         cache: _cache,
                         page: _controller.pages[index],
-                        style: _styleFor(index),
+                        style: _styleFor,
+                        onTextScale: _reportTextScale,
                         config: config,
                         bookmarkKeys: bookmarkKeys,
                       );
@@ -382,6 +460,7 @@ class _QuranPageItem extends StatelessWidget {
     required this.cache,
     required this.page,
     required this.style,
+    required this.onTextScale,
     required this.config,
     required this.bookmarkKeys,
   });
@@ -391,15 +470,18 @@ class _QuranPageItem extends StatelessWidget {
   final QuranPageModel page;
 
   /// Null until the page's font is loaded.
-  final QuranPageStyle? style;
+  final QuranPageStyle? Function(int index) style;
+  final ValueChanged<double> onTextScale;
   final QuranPageCanvasModeScreen config;
   final Set<int> bookmarkKeys;
 
   static const _horizontalPadding = 10.0;
 
+  /// Between a page's border and the sides of the screen.
+  static const _borderMargin = 3.0;
+
   @override
   Widget build(BuildContext context) {
-    final style = this.style;
     final numberStyle = TextStyle(color: config.fontColor, fontSize: 14);
     final headerStyle =
         numberStyle.copyWith(color: config.headerColor ?? config.fontColor);
@@ -425,41 +507,64 @@ class _QuranPageItem extends StatelessWidget {
             ],
           ),
         ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
-            child: style == null
-                // Font not ready yet: a small spinner instead of a blank page.
-                ? Center(
-                    child: SizedBox.square(
-                      dimension: 32,
-                      child: CircularProgressIndicator(
-                          color: config.suraHeaderColor, strokeWidth: 2),
-                    ),
-                  )
-                : QuranCanvasPage(
-                    index: index,
-                    cache: cache,
-                    page: page,
-                    style: style,
-                    ayaNumberToHighlight: config.ayaNumberInSuraToHighlight,
-                    surahIdToHighlight: config.surahIdToHighlight,
-                    bookmarkedAyaKeys: bookmarkKeys,
-                    hiddenWords: config.hiddenWordLocations,
-                    errorWords: config.errorWordLocations,
-                    errorBackgroundColor: config.errorBackgroundColor,
-                    focusedWord: config.focusedWordLocation,
-                    focusedWordColor: config.focusedWordColor,
-                    onWordLongPressed: config.onWordLongPressed,
-                    onWordClicked: config.onWordClicked,
-                    onPageTap: config.onPageTap,
-                  ),
-          ),
-        ),
+        Expanded(child: _body()),
         Text(toArabicNumber(page.pageNumber), style: numberStyle),
       ],
     );
   }
+}
+
+extension on _QuranPageItem {
+  Widget _body() {
+    if (config.pageBorder == QuranPageBorder.none) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: _QuranPageItem._horizontalPadding),
+        child: _page(style(index)),
+      );
+    }
+    return LayoutBuilder(builder: (context, outer) {
+      final plainWidth = outer.maxWidth - _QuranPageItem._horizontalPadding * 2;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: _QuranPageItem._borderMargin),
+        child: QuranPageBorderBox(
+          border: config.pageBorder,
+          color: config.pageBorderColor,
+          child: LayoutBuilder(builder: (context, inner) {
+            onTextScale(plainWidth > 0 ? inner.maxWidth / plainWidth : 1);
+            return _page(style(index));
+          }),
+        ),
+      );
+    });
+  }
+
+  Widget _page(QuranPageStyle? style) => style == null
+      // Font not ready yet: a small spinner instead of a blank page.
+      ? Center(
+          child: SizedBox.square(
+            dimension: 32,
+            child: CircularProgressIndicator(
+                color: config.suraHeaderColor ?? config.fontColor, strokeWidth: 2),
+          ),
+        )
+      : QuranCanvasPage(
+          index: index,
+          cache: cache,
+          page: page,
+          style: style,
+          ayaNumberToHighlight: config.ayaNumberInSuraToHighlight,
+          surahIdToHighlight: config.surahIdToHighlight,
+          bookmarkedAyaKeys: bookmarkKeys,
+          highlightedRanges: config.highlightedRanges,
+          hiddenWords: config.hiddenWordLocations,
+          errorWords: config.errorWordLocations,
+          errorBackgroundColor: config.errorBackgroundColor,
+          focusedWord: config.focusedWordLocation,
+          focusedWordColor: config.focusedWordColor,
+          onWordLongPressed: config.onWordLongPressed,
+          onWordClicked: config.onWordClicked,
+          onPageTap: config.onPageTap,
+        );
 }
 
 class _HeaderText extends StatelessWidget {
@@ -502,6 +607,7 @@ class QuranCanvasPage extends StatefulWidget {
     this.ayaNumberToHighlight = -1,
     this.surahIdToHighlight = -1,
     this.bookmarkedAyaKeys = const {},
+    this.highlightedRanges = const [],
     this.hiddenWords = const {},
     this.errorWords = const {},
     this.errorBackgroundColor,
@@ -519,6 +625,7 @@ class QuranCanvasPage extends StatefulWidget {
   final int ayaNumberToHighlight;
   final int surahIdToHighlight;
   final Set<int> bookmarkedAyaKeys;
+  final List<QuranAyaRange> highlightedRanges;
   final Set<String> hiddenWords;
   final Set<String> errorWords;
   final Color? errorBackgroundColor;
@@ -702,6 +809,7 @@ class _QuranCanvasPageState extends State<QuranCanvasPage> {
                 ayaNumberToHighlight: widget.ayaNumberToHighlight,
                 surahIdToHighlight: widget.surahIdToHighlight,
                 bookmarkedAyaKeys: widget.bookmarkedAyaKeys,
+                ranges: widget.highlightedRanges,
                 focusedWord: widget.focusedWord,
                 focusedWordColor: widget.focusedWordColor,
                 hiddenWords: widget.hiddenWords,
@@ -714,7 +822,7 @@ class _QuranCanvasPageState extends State<QuranCanvasPage> {
           );
         }),
       );
-      if (widget.style.textSize <= baseTextSize) return canvas;
+      if (widget.style.textSize <= widget.style.baseTextSize) return canvas;
       return SingleChildScrollView(controller: _scroll, child: canvas);
     });
   }
